@@ -10,8 +10,8 @@
 /* Layout idea: a clinical lab report - summary strip, then one section per business question (Q1-Q3), then planning tools and data quality. */
 :root {
   --bg: #f4f6f6; --panel: #ffffff; --ink: #132a30; --muted: #5b6e73; --line: #dbe2e3;
-  --accent: #0e6e74;
-  --c1: #0e6e74; --c2: #c9821b; --c3: #6a5fb3; --c4: #3f8f4e; --c5: #b9475a; --c6: #3d7fb8; --c7: #8a6a4f;
+  --accent: #0f766e;
+  --c1: #0f766e; --c2: #c9821b; --c3: #6a5fb3; --c4: #3f8f4e; --c5: #b9475a; --c6: #3d7fb8; --c7: #8a6a4f;
   --good: #2f8a4a; --warn: #b7791f; --bad: #b83a3a;
   --display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
@@ -47,6 +47,17 @@ p { margin: 0; max-width: 72ch; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 2px; }
 .tile .v { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tile .l { font-size: 12.5px; color: var(--muted); }
+.delta { color: var(--accent); font: 11.5px var(--mono); }
+.refreshbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; font-size: 12.5px; }
+.refreshbar button, .refreshbar input { font: inherit; }
+.refreshbar button { padding: 5px 10px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.refreshbar button:disabled { opacity: .6; cursor: wait; }
+.channel-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.channel-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.channel-track { height: 9px; margin: 8px 0; background: var(--line); border-radius: 99px; overflow: hidden; }
+.channel-fill { height: 100%; }
+.q4chart { min-height: 40px; }
+details > summary { cursor: pointer; color: var(--accent); font-weight: 500; }
 section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 14px; min-width: 0; }
 .qtag { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 500; }
 .row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
@@ -84,13 +95,20 @@ footer { font-size: 12.5px; color: var(--muted); }
 <div class="wrap">
 
 <header class="top">
-  <div class="eyebrow" id="runinfo">Milestone 1 · SDI data mart</div>
+  <div class="eyebrow" id="runinfo">Milestone 2 · SDI BI data mart</div>
   <h1>Pharma Sales &amp; Demand Data Mart</h1>
-  <p class="muted">Query layer of the Airflow pipeline. Every number below is read from the DuckDB star schema (mart views) produced by the DAG <code>pharma_sdi_data_mart</code>; 2023-01 to 2025-12, US network of 60 pharmacies, 12 hospitals and 6 warehouses.</p>
+  <p class="muted">Interactive query layer of the Airflow pipeline. Numbers below are exported from the production DuckDB star schema built by <code>pharma_sdi_data_mart</code>.</p>
+  <div class="refreshbar">
+    <span id="refreshmeta" class="muted">No refresh metadata loaded</span>
+    <span id="batchBadge" class="pill">Unknown</span>
+    <button id="refreshBtn" type="button">Refresh Data</button>
+    <label for="autoPoll"><input id="autoPoll" type="checkbox"> Auto-Poll (15s)</label>
+    <span id="refreshStatus" role="status" aria-live="polite"></span>
+  </div>
   <div class="pipeline" aria-label="Pipeline stages">
     <span class="step">7 OLTP CSVs</span><span class="arrow">→</span><span class="step">raw</span><span class="arrow">→</span>
-    <span class="step">staging + 25 DQ checks</span><span class="arrow">→</span><span class="step">10 dimensions</span><span class="arrow">→</span>
-    <span class="step">3 facts + 18 DQ checks</span><span class="arrow">→</span><span class="step">mart views</span><span class="arrow">→</span><span class="step">this page</span>
+    <span class="step">staging + DQ gates</span><span class="step" id="dqcount">DQ status pending</span><span class="arrow">→</span><span class="step">10 dimensions</span><span class="arrow">→</span>
+    <span class="step">3 facts + DQ reconciliation</span><span class="arrow">→</span><span class="step">mart views</span><span class="arrow">→</span><span class="step">this page</span>
   </div>
 </header>
 
@@ -113,6 +131,10 @@ footer { font-size: 12.5px; color: var(--muted); }
       <div class="chart" id="q1state"></div>
     </div>
   </div>
+  <div>
+    <h3 id="q1channeltitle">Channel revenue split &amp; gross margin</h3>
+    <div class="channel-cards" id="q1channels"></div>
+  </div>
 </section>
 
 <section class="card" id="q2">
@@ -123,11 +145,11 @@ footer { font-size: 12.5px; color: var(--muted); }
   <div class="legend" id="q2legend"></div>
   <div class="finding" id="q2finding"></div>
   <div class="row2">
-    <div style="min-width:0"><h3>By hospital (2023-2025)</h3><div class="tablewrap"><table id="q2hosp"></table></div></div>
+    <div style="min-width:0"><h3>Hospital forecast accuracy ranking</h3><div class="tablewrap"><table id="q2hosp"></table></div></div>
     <div style="min-width:0"><h3>Largest monthly forecast misses</h3><div class="tablewrap"><table id="q2gaps"></table></div></div>
   </div>
   <div class="explain">
-    <div><b>Forecast accuracy, formal</b><span class="formula">Accuracy = 1 − Σ|Forecast − Consumed| ÷ Σ Consumed</span> (1 − WAPE, summed over hospital × medicine × month).</div>
+    <div><b>Forecast accuracy and ratio</b><span class="formula">Accuracy = 1 − Σ|Forecast − Consumed| ÷ Σ Consumed<br>Forecast-to-consumption = Forecast ÷ Consumed</span> (1 − WAPE, summed over hospital × medicine × month).</div>
     <div><b>In plain words</b>Add up how many packs each forecast was off by, divide by everything that was actually used, and subtract from 100%. 94% means the forecasts were off by about 6 packs for every 100 used.</div>
   </div>
 </section>
@@ -138,6 +160,21 @@ footer { font-size: 12.5px; color: var(--muted); }
   <div class="tiles" id="q3tiles"></div>
   <div class="finding" id="q3finding"></div>
   <div class="tablewrap"><table id="q3table"></table></div>
+</section>
+
+<section class="card" id="q4">
+  <div><div class="qtag">Q4 · Cold-chain medicine velocity, sales and latest inventory</div>
+  <h2>Which cold-chain medicines move fastest or slowest?</h2></div>
+  <div class="controls"><label for="q4class">Therapeutic class
+    <select id="q4class"><option value="">All Therapeutic Classes</option></select></label></div>
+  <div class="row2">
+    <div><h3>Top 10 fast-moving medicines</h3><div class="chart q4chart" id="q4fast"></div></div>
+    <div><h3>Top 10 slow-moving medicines</h3><div class="chart q4chart" id="q4slow"></div></div>
+  </div>
+  <details>
+    <summary>Show exact cold-chain comparison metrics</summary>
+    <div class="tablewrap"><table id="q4table"></table></div>
+  </details>
 </section>
 
 <section class="card" id="whatif">
@@ -167,12 +204,13 @@ footer { font-size: 12.5px; color: var(--muted); }
 </section>
 
 <section class="card" id="dq">
-  <div><div class="qtag">Pipeline health · audit.dq_results, audit.load_log</div>
+  <div><div class="qtag">Pipeline health · audit.dq_results, audit.refresh_history</div>
   <h2>Did the load pass its data-quality checks?</h2></div>
   <div class="row2">
     <div style="min-width:0"><h3>Star schema row counts</h3><div class="tablewrap"><table id="counts"></table></div></div>
     <div style="min-width:0"><h3 id="dqtitle">Checks</h3><div class="tablewrap" style="max-height:420px;overflow:auto"><table id="dqtable"></table></div></div>
   </div>
+  <div><h3>DWH &amp; BI refresh history</h3><div class="tablewrap"><table id="refreshhistory"></table></div></div>
 </section>
 
 <footer id="foot"></footer>
@@ -181,11 +219,10 @@ footer { font-size: 12.5px; color: var(--muted); }
 <div class="tip" id="tip"></div>
 
 <script>
-const DATA = /*__DASHBOARD_DATA__*/null;
+let DATA = /*__DASHBOARD_DATA__*/null;
 </script>
 <script>
-(function () {
-  const D = DATA;
+function renderDashboard(D) {
   const $ = (id) => document.getElementById(id);
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const fmt = (n, d = 0) => n == null ? '–' : Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -212,7 +249,10 @@ const DATA = /*__DASHBOARD_DATA__*/null;
     t.appendChild(tb);
   }
   const pill = (text, kind) => h('span', text, 'pill ' + kind);
-  const tile = (parent, value, label) => { const d = h('div', null, 'tile'); d.appendChild(h('div', value, 'v')); d.appendChild(h('div', label, 'l')); parent.appendChild(d); };
+  const tile = (parent, value, label, delta) => {
+    const d = h('div', null, 'tile'); d.appendChild(h('div', value, 'v')); d.appendChild(h('div', label, 'l'));
+    if (delta) d.appendChild(h('div', delta, 'delta')); parent.appendChild(d);
+  };
 
   // ---------- multi-line chart ----------
   function lineChart(container, labels, series, opts = {}) {
@@ -264,26 +304,43 @@ const DATA = /*__DASHBOARD_DATA__*/null;
     });
   }
 
+  const previous = {
+    year: $('q1year').value, ciYear: $('ciyear').value, disease: $('q2disease').value,
+    therapeuticClass: $('q4class').value, demand: $('wDemand').value, delay: $('wDelay').value
+  };
+  ['tiles', 'q3tiles', 'wtiles'].forEach(id => { $(id).textContent = ''; });
   if (!D) { $('runinfo').textContent = 'No data yet: run the DAG to fill this page.'; return; }
-  $('runinfo').textContent = `Milestone 1 · SDI data mart · Airflow run ${D.run_id} · data refreshed ${D.generated_at.replace('T', ' ').replace('Z', ' UTC')}`;
+  const history = D.refresh_history || [];
+  const latestRefresh = history.length ? history[history.length - 1] : null;
+  $('runinfo').textContent = 'Milestone 2 · SDI BI data mart';
+  $('refreshmeta').textContent = `Run ${D.run_id || 'unknown'} · ${D.generated_at ? D.generated_at.replace('T', ' ').replace('Z', ' UTC') : 'timestamp unavailable'} · ${D.batch_mode || 'unknown'} refresh`;
+  $('batchBadge').textContent = D.batch_mode === 'incremental' ? 'Incremental' : 'Baseline';
+  $('batchBadge').className = 'pill ' + (D.batch_mode === 'incremental' ? 'warn' : 'good');
+  const change = history.length > 1 ? latestRefresh : null;
 
   // ---------- summary tiles (2025) ----------
   const k25 = D.kpi_monthly.filter(r => r.YearMonth.startsWith('2025'));
   const sum = (a, k) => a.reduce((s, r) => s + (r[k] || 0), 0);
   const counts = Object.fromEntries(D.table_counts.map(r => [r.TableName, r.Rows]));
-  const dqPass = D.dq_latest.filter(r => r.status === 'PASS').length;
-  const net25 = sum(k25, 'NetSalesUSD');
+  const dqPass = D.dq_passed == null ? D.dq_latest.filter(r => r.status === 'PASS').length : D.dq_passed;
+  const dqTotal = D.dq_total == null ? D.dq_latest.length : D.dq_total;
+  $('dqcount').textContent = `${dqPass}/${dqTotal} DQ checks passed`;
+  const netTotal = sum(D.kpi_monthly, 'NetSalesUSD');
   const lastK = D.kpi_monthly[D.kpi_monthly.length - 1];
   const T = $('tiles');
-  tile(T, fmt(counts['dwh.fact_pharmacy_sales']), 'sales transactions loaded');
-  tile(T, usd(net25), 'net sales 2025');
+  tile(T, fmt(counts['dwh.fact_pharmacy_sales']), 'sales transactions loaded',
+    change ? `Δ ${change.delta_sales_rows >= 0 ? '+' : ''}${fmt(change.delta_sales_rows)} vs prior refresh` : '');
+  tile(T, usd(netTotal), 'net sales all dates',
+    change ? `Δ ${change.delta_net_sales_usd >= 0 ? '+' : ''}${usd(change.delta_net_sales_usd)} vs prior refresh` : '');
   tile(T, pct(k25.reduce((s, r) => s + r.ForecastAccuracyPct * r.ConsumedPacks, 0) / sum(k25, 'ConsumedPacks')), 'forecast accuracy 2025');
   tile(T, pct(k25.reduce((s, r) => s + r.StockoutRatePct, 0) / k25.length, 2), 'warehouse stockout rate 2025');
   tile(T, fmt(lastK.DaysOfCover, 0) + ' days', 'stock cover, ' + lastK.YearMonth);
-  tile(T, `${dqPass} / ${D.dq_latest.length}`, 'data-quality checks passed');
+  tile(T, `${dqPass} / ${dqTotal}`, 'data-quality checks passed');
+  tile(T, fmt(counts['dwh.dim_medicine']), 'medicine SCD2 price versions',
+    change ? `Δ ${change.delta_medicine_scd2_rows >= 0 ? '+' : ''}${fmt(change.delta_medicine_scd2_rows)} vs prior refresh` : '');
 
   // ---------- Q1 ----------
-  const months = [...new Set(D.kpi_monthly.map(r => r.YearMonth))];
+  const months = [...new Set(D.kpi_monthly.map(r => r.YearMonth))].slice(-36);
   const chans = ['Retail Pharmacy', 'Hospital Pharmacy', 'E-commerce'];
   const ccol = [css('--c1'), css('--c2'), css('--c3')];
   const q1series = chans.map((c, i) => ({ name: c, color: ccol[i], values: months.map(mo => (D.q1_by_channel_month.find(r => r.YearMonth === mo && r.ChannelGroup === c) || {}).NetSalesUSD || 0) }));
@@ -294,8 +351,9 @@ const DATA = /*__DASHBOARD_DATA__*/null;
   const all = totals.reduce((a, b) => a + b, 0);
   $('q1finding').textContent = `Retail pharmacies bring ${pct(100 * totals[0] / all, 0)} of net sales, hospital pharmacies ${pct(100 * totals[1] / all, 0)} and e-commerce ${pct(100 * totals[2] / all, 0)}. Sales spike every winter; the peak month is ${peak.YearMonth} (${usd(peak.NetSalesUSD)}). Note: sales data starts on 30 Jan 2023, so January 2023 is a partial month.`;
   const years = [...new Set(D.q1_by_disease_year.map(r => r.Year))];
-  [$('q1year'), $('ciyear')].forEach(s => years.forEach(y => { const o = h('option', String(y)); o.value = y; s.appendChild(o); }));
-  $('q1year').value = years[years.length - 1]; $('ciyear').value = years[years.length - 1];
+  [$('q1year'), $('ciyear')].forEach(s => { s.textContent = ''; years.forEach(y => { const o = h('option', String(y)); o.value = y; s.appendChild(o); }); });
+  $('q1year').value = years.includes(+previous.year) ? previous.year : years[years.length - 1];
+  $('ciyear').value = years.includes(+previous.ciYear) ? previous.ciYear : years[years.length - 1];
   function drawQ1Year() {
     const y = +$('q1year').value;
     const rows = D.q1_by_disease_year.filter(r => r.Year === y);
@@ -310,13 +368,32 @@ const DATA = /*__DASHBOARD_DATA__*/null;
       { label: 'Margin', num: 1, render: r => pct(100 * r.GM / r.Net) }], agg);
     $('q1statetitle').textContent = `Net sales by pharmacy state, ${y}`;
     barChart($('q1state'), D.q1_by_state_year.filter(r => r.Year === y).sort((a, b) => b.NetSalesUSD - a.NetSalesUSD), 'NetSalesUSD', 'State', css('--c1'), usd);
+    const channelData = chans.map((channel, i) => {
+      const rr = D.q1_by_disease_year.filter(r => r.Year === y && r.ChannelGroup === channel);
+      return { channel, color: ccol[i], net: sum(rr, 'NetSalesUSD'), packs: sum(rr, 'PacksSold'),
+        margin: sum(rr, 'GrossMarginUSD') };
+    });
+    const channelTotal = channelData.reduce((n, r) => n + r.net, 0);
+    $('q1channeltitle').textContent = `Channel revenue split & gross margin, ${y}`;
+    const split = $('q1channels'); split.textContent = '';
+    channelData.forEach(r => {
+      const card = h('div', null, 'channel-card');
+      card.appendChild(h('h3', r.channel));
+      const track = h('div', null, 'channel-track');
+      const fill = h('div', null, 'channel-fill'); fill.style.background = r.color;
+      fill.style.width = `${channelTotal ? 100 * r.net / channelTotal : 0}%`; track.appendChild(fill); card.appendChild(track);
+      card.appendChild(h('div', `${usd(r.net)} · ${pct(channelTotal ? 100 * r.net / channelTotal : 0)} share`));
+      card.appendChild(h('div', `${fmt(r.packs)} packs · ${pct(r.net ? 100 * r.margin / r.net : 0, 2)} gross margin`));
+      split.appendChild(card);
+    });
   }
-  $('q1year').addEventListener('change', drawQ1Year); drawQ1Year();
+  $('q1year').onchange = drawQ1Year; drawQ1Year();
 
   // ---------- Q2 ----------
   const dcat = [...new Set(D.q2_disease_month.map(r => r.DiseaseCategory))].sort();
-  const sel = $('q2disease'); const oAll = h('option', 'All categories'); oAll.value = ''; sel.appendChild(oAll);
+  const sel = $('q2disease'); sel.textContent = ''; const oAll = h('option', 'All categories'); oAll.value = ''; sel.appendChild(oAll);
   dcat.forEach(c => { const o = h('option', c); o.value = c; sel.appendChild(o); });
+  sel.value = dcat.includes(previous.disease) ? previous.disease : '';
   function drawQ2() {
     const c = sel.value; const rows = D.q2_disease_month.filter(r => !c || r.DiseaseCategory === c);
     const s = [
@@ -325,13 +402,14 @@ const DATA = /*__DASHBOARD_DATA__*/null;
       { name: 'Sold by hospital pharmacies', color: css('--c3'), values: months.map(mo => sum(rows.filter(r => r.YearMonth === mo), 'SoldPacks')) }];
     lineChart($('q2chart'), months, s, { label: 'Forecast vs consumption vs sales (packs)' }); legend('q2legend', s);
     const F = sum(rows, 'ForecastPacks'), C = sum(rows, 'ConsumedPacks'), S = sum(rows, 'SoldPacks');
-    $('q2finding').textContent = `${c || 'Across all categories'}: forecasts total ${fmt(F)} packs against ${fmt(C)} consumed (bias ${pct(100 * (F - C) / C)}), so hospitals are systematically under-forecast. Hospital pharmacies sell only ${pct(100 * S / C)} of what hospitals consume: most hospital demand is supplied directly, not through pharmacy sales.`;
+    $('q2finding').textContent = `${c || 'Across all categories'}: forecasts total ${fmt(F)} packs against ${fmt(C)} consumed (forecast-to-consumption ratio ${fmt(F / C, 3)}; bias ${pct(100 * (F - C) / C)}; accuracy ${pct(100 * (1 - sum(rows, 'ForecastAbsErrorPacks') / C))}), so hospitals are systematically under-forecast. Hospital pharmacies sell only ${pct(100 * S / C)} of what hospitals consume: most hospital demand is supplied directly, not through pharmacy sales.`;
   }
-  sel.addEventListener('change', drawQ2); drawQ2();
+  sel.onchange = drawQ2; drawQ2();
   table('q2hosp', [
     { label: 'Hospital', key: 'HospitalName' },
     { label: 'Consumed', num: 1, render: r => fmt(r.ConsumedPacks) },
     { label: 'Accuracy', num: 1, render: r => pill(pct(r.ForecastAccuracyPct), r.ForecastAccuracyPct >= 94 ? 'good' : r.ForecastAccuracyPct >= 92 ? 'warn' : 'bad') },
+    { label: 'Forecast / consumed', num: 1, render: r => fmt(r.ForecastToConsumptionRatio, 3) },
     { label: 'Pharm. sold', num: 1, render: r => fmt(r.SoldPacks) },
     { label: 'Unmet', num: 1, render: r => fmt(r.UnfulfilledPacks) }], D.q2_hospital_summary.slice().sort((a, b) => a.ForecastAccuracyPct - b.ForecastAccuracyPct));
   table('q2gaps', [
@@ -344,14 +422,79 @@ const DATA = /*__DASHBOARD_DATA__*/null;
   const unmetAll = sum(D.q3_signal_summary, 'UnmetPacks');
   D.q3_signal_summary.forEach(r => tile(T3, `${fmt(r.UnmetPacks)} packs`, `${r.SupplySideSignal} (${r.Cases} cases, ${pct(100 * r.UnmetPacks / unmetAll, 0)})`));
   const had = D.q3_signal_summary.find(r => r.SupplySideSignal === 'Warehouse had stock') || { UnmetPacks: 0 };
-  $('q3finding').textContent = `${fmt(unmetAll)} packs of hospital demand went unmet over three years (tiny next to ${fmt(sum(D.kpi_monthly, 'ConsumedPacks'))} consumed). ${pct(100 * had.UnmetPacks / unmetAll, 0)} of it happened while the warehouse in the same state still held stock of that disease category, which points to allocation and delivery to hospitals rather than to a supply shortage.`;
+  $('q3finding').textContent = `${fmt(unmetAll)} packs of hospital demand went unmet across the available months (tiny next to ${fmt(sum(D.kpi_monthly, 'ConsumedPacks'))} consumed). ${pct(100 * had.UnmetPacks / unmetAll, 0)} of it happened while the warehouse in the same state still held stock of that disease category, which points to allocation and delivery to hospitals rather than to a supply shortage.`;
   table('q3table', [
     { label: 'Month', key: 'YearMonth' }, { label: 'State', key: 'State' }, { label: 'Disease category', key: 'DiseaseCategory' },
     { label: 'Unmet packs', num: 1, render: r => fmt(r.UnmetPacks) }, { label: 'Hosp. stockout days', num: 1, render: r => fmt(r.HospitalStockoutDays) },
     { label: 'WH stockout snapshots', num: 1, render: r => fmt(r.WarehouseStockoutSnapshots) },
     { label: 'Supply signal', render: r => pill(r.SupplySideSignal, r.SupplySideSignal === 'Warehouse had stock' ? 'warn' : r.SupplySideSignal.startsWith('Warehouse stockout') ? 'bad' : 'good') }], D.q3_unmet.slice(0, 15));
 
+  // ---------- Q4 ----------
+  const q4rows = D.q4_cold_chain_velocity || [];
+  const q4select = $('q4class');
+  q4select.textContent = '';
+  const q4all = h('option', 'All Therapeutic Classes'); q4all.value = ''; q4select.appendChild(q4all);
+  [...new Set(q4rows.map(r => r.TherapeuticClass))].sort().forEach(cls => {
+    const option = h('option', cls); option.value = cls; q4select.appendChild(option);
+  });
+  q4select.value = q4rows.some(r => r.TherapeuticClass === previous.therapeuticClass) ? previous.therapeuticClass : '';
+  function drawVelocity(container, rows, color, label) {
+    container.textContent = '';
+    if (!rows.length) { container.appendChild(h('p', 'No cold-chain medicines match this filter.', 'muted')); return; }
+    const W = Math.max(320, container.clientWidth), bh = 22, gap = 7, m = { t: 4, r: 78, b: 4, l: 150 };
+    const H = m.t + m.b + rows.length * (bh + gap);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label }, container);
+    const maxV = Math.max(1, ...rows.map(r => Number(r.AvgMonthlyPacksSold) || 0));
+    const barWidth = W - m.l - m.r;
+    el('line', { x1: m.l, x2: m.l, y1: 0, y2: H, stroke: css('--muted'), 'stroke-width': 1 }, svg);
+    rows.forEach((r, i) => {
+      const yy = m.t + i * (bh + gap), velocity = Number(r.AvgMonthlyPacksSold) || 0;
+      const width = barWidth * velocity / maxV;
+      const shortName = r.GenericName.length > 19 ? r.GenericName.slice(0, 18) + '…' : r.GenericName;
+      el('text', { x: m.l - 7, y: yy + 15, 'text-anchor': 'end' }, svg, shortName);
+      const bar = el('rect', { x: m.l, y: yy, width: Math.max(1, width), height: bh, rx: 3, fill: color(i) }, svg);
+      el('text', { x: m.l + width + 5, y: yy + 15 }, svg, fmt(velocity, 1));
+      bar.addEventListener('mousemove', evt => showTip(evt, container, [
+        `${r.GenericName} · ${r.FictionalBrandName}`,
+        `Therapeutic class: ${r.TherapeuticClass}`,
+        `Storage: ${fmt(r.StorageMinTempC, 1)}–${fmt(r.StorageMaxTempC, 1)} °C`,
+        `Net sales: ${usd(r.NetSalesUSD)}`,
+        `Gross margin: ${pct(r.GrossMarginPct, 2)}`,
+        `Days of cover: ${fmt(r.DaysOfCover, 1)}`,
+        `Packs sold: ${fmt(r.TotalPacksSold)} · monthly velocity: ${fmt(velocity, 1)}`
+      ]));
+      bar.addEventListener('mouseleave', hideTip);
+    });
+  }
+  function drawQ4() {
+    const cls = q4select.value;
+    const selected = q4rows.filter(r => !cls || r.TherapeuticClass === cls);
+    const fast = selected.slice().sort((a, b) => b.AvgMonthlyPacksSold - a.AvgMonthlyPacksSold || a.MedicineID.localeCompare(b.MedicineID)).slice(0, 10);
+    const slow = selected.slice().sort((a, b) => a.AvgMonthlyPacksSold - b.AvgMonthlyPacksSold || a.MedicineID.localeCompare(b.MedicineID)).slice(0, 10);
+    drawVelocity($('q4fast'), fast, i => `hsl(174 82% ${30 + i * 4}%)`, 'Fast-moving monthly packs');
+    drawVelocity($('q4slow'), slow, i => `hsl(215 14% ${37 + i * 4}%)`, 'Slow-moving monthly packs');
+    table('q4table', [
+      { label: 'Medicine', render: r => `${r.GenericName} · ${r.FictionalBrandName}` },
+      { label: 'Therapeutic class', key: 'TherapeuticClass' },
+      { label: 'Tier (overall)', key: 'MovementTier' },
+      { label: 'Tier (class)', key: 'ClassMovementTier' },
+      { label: 'Packs sold', num: 1, render: r => fmt(r.TotalPacksSold) },
+      { label: 'Transactions', num: 1, render: r => fmt(r.TotalTransactions) },
+      { label: 'Monthly velocity', num: 1, render: r => fmt(r.AvgMonthlyPacksSold, 1) },
+      { label: 'Net sales', num: 1, render: r => usd(r.NetSalesUSD) },
+      { label: 'Gross margin', num: 1, render: r => usd(r.GrossMarginUSD) },
+      { label: 'Gross margin %', num: 1, render: r => pct(r.GrossMarginPct, 2) },
+      { label: 'Active months', num: 1, render: r => fmt(r.ActiveMonths) },
+      { label: 'Latest stock', num: 1, render: r => fmt(r.LatestStockPacks) },
+      { label: 'Days of cover', num: 1, render: r => fmt(r.DaysOfCover, 1) },
+      { label: 'Storage °C', num: 1, render: r => `${fmt(r.StorageMinTempC, 1)}–${fmt(r.StorageMaxTempC, 1)}` }
+    ], selected.slice().sort((a, b) => b.AvgMonthlyPacksSold - a.AvgMonthlyPacksSold));
+  }
+  q4select.onchange = drawQ4; drawQ4();
+
   // ---------- What-if ----------
+  $('wDemand').value = previous.demand || $('wDemand').value;
+  $('wDelay').value = previous.delay || $('wDelay').value;
   function drawWhatIf() {
     const d = +$('wDemand').value / 100, delay = +$('wDelay').value;
     $('wDemandOut').textContent = (d >= 0 ? '+' : '') + Math.round(d * 100) + '%'; $('wDelayOut').textContent = delay + ' days';
@@ -375,7 +518,7 @@ const DATA = /*__DASHBOARD_DATA__*/null;
       { label: 'Shortfall', num: 1, render: r => fmt(r.short) },
       { label: 'Sales at risk', num: 1, render: r => usd(r.risk) }], rows);
   }
-  ['wDemand', 'wDelay'].forEach(id => $(id).addEventListener('input', drawWhatIf)); drawWhatIf();
+  ['wDemand', 'wDelay'].forEach(id => { $(id).oninput = drawWhatIf; }); drawWhatIf();
 
   // ---------- Confidence intervals ----------
   function drawCI() {
@@ -389,20 +532,72 @@ const DATA = /*__DASHBOARD_DATA__*/null;
       { label: 'Gross margin', num: 1, render: r => pct(r.GrossMarginPct, 2) },
       { label: '95% interval', num: 1, render: r => pct(r.GrossMarginCI95LowPct, 2) + ' – ' + pct(r.GrossMarginCI95HighPct, 2) }], rows);
   }
-  $('ciyear').addEventListener('change', drawCI); drawCI();
+  $('ciyear').onchange = drawCI; drawCI();
 
   // ---------- DQ ----------
   table('counts', [{ label: 'Table', key: 'TableName' }, { label: 'Rows', num: 1, render: r => fmt(r.Rows) }], D.table_counts);
-  $('dqtitle').textContent = `Checks in the last run: ${dqPass} passed, ${D.dq_latest.length - dqPass} not passed`;
+  $('dqtitle').textContent = `Checks in the last run: ${dqPass}/${dqTotal} passed, ${D.dq_latest.length - dqPass} not passed`;
   table('dqtable', [
     { label: 'Check', key: 'check_name' }, { label: 'Layer', render: r => r.check_file.replace('dq_', '').replace('.sql', '') },
     { label: 'Failed rows', num: 1, render: r => fmt(r.failed_rows) },
     { label: 'Result', render: r => pill(r.status, r.status === 'PASS' ? 'good' : r.status === 'WARN' ? 'warn' : 'bad') }], D.dq_latest);
+  table('refreshhistory', [
+    { label: 'Refresh #', num: 1, render: r => fmt(r.refresh_seq) },
+    { label: 'Run ID', key: 'run_id' },
+    { label: 'Timestamp UTC', key: 'refreshed_at_utc' },
+    { label: 'Mode', render: r => r.batch_mode === 'incremental' ? 'Incremental' : 'Baseline' },
+    { label: 'Sales rows', num: 1, render: r => fmt(r.sales_rows) },
+    { label: 'Demand rows', num: 1, render: r => fmt(r.demand_rows) },
+    { label: 'Inventory rows', num: 1, render: r => fmt(r.inventory_rows) },
+    { label: 'DimMedicine SCD2 rows', num: 1, render: r => fmt(r.medicine_scd2_rows) },
+    { label: 'Total net sales', num: 1, render: r => usd(r.total_net_sales_usd) },
+    { label: 'DQ passed/total', num: 1, render: r => `${fmt(r.dq_passed)}/${fmt(r.dq_total)}` }
+  ], D.refresh_history || []);
 
   $('foot').textContent = 'Source: DuckDB warehouse built by the Airflow DAG pharma_sdi_data_mart (repo: pharma-sdi-data-mart). Packs = selling units. Money in USD as recorded in the source data.';
 
-  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawQ1(); drawQ1Year(); drawQ2(); }, 150); });
-})();
+  let rt; window.onresize = () => { clearTimeout(rt); rt = setTimeout(() => { drawQ1(); drawQ1Year(); drawQ2(); drawQ4(); }, 150); };
+}
+renderDashboard(DATA);
+async function refreshData() {
+  const button = document.getElementById('refreshBtn');
+  const status = document.getElementById('refreshStatus');
+  if (window.location.protocol === 'file:') {
+    status.textContent = 'Live refresh requires serving this folder over HTTP; the embedded offline snapshot is active.';
+    return;
+  }
+  const context = {
+    scrollY: window.scrollY,
+    detailsOpen: document.querySelector('#q4 details').open
+  };
+  button.disabled = true;
+  status.textContent = 'Fetching latest dashboard data…';
+  try {
+    const response = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    DATA = data;
+    renderDashboard(DATA);
+    document.querySelector('#q4 details').open = context.detailsOpen;
+    window.scrollTo(0, context.scrollY);
+    status.textContent = 'Updated from run ' + (data.run_id || 'unknown') + '.';
+  } catch (error) {
+    status.textContent = 'Refresh failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+document.getElementById('refreshBtn').addEventListener('click', refreshData);
+const autoPoll = document.getElementById('autoPoll');
+if (window.location.protocol === 'file:') {
+  autoPoll.disabled = true;
+  document.getElementById('refreshStatus').textContent =
+    'Live refresh requires HTTP; the embedded offline snapshot is active.';
+}
+autoPoll.addEventListener('change', function () {
+  if (window.refreshTimer) window.clearInterval(window.refreshTimer);
+  window.refreshTimer = this.checked ? window.setInterval(refreshData, 15000) : null;
+});
 </script>
 </body>
 </html>

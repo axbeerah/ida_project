@@ -59,18 +59,29 @@ def run_sql_file(rel_path: str, run_id: str = "manual", params: dict | None = No
 def load_raw_file(stem: str, run_id: str = "manual") -> int:
     table, expected = config.SOURCES[stem]
     src = config.source_path(stem)
+    delta_files = sorted(config.INCREMENTAL_DIR.glob(f"{stem}_delta*.csv"))
+    files = [src, *delta_files]
+    selects = []
+    for path in files:
+        path_sql = path.as_posix().replace("'", "''")
+        name_sql = path.name.replace("'", "''")
+        selects.append(
+            f"select *, '{name_sql}' as _source_file, now()::timestamp as _loaded_at "
+            f"from read_csv('{path_sql}', header=true, all_varchar=true)"
+        )
     con = connect()
     try:
         con.execute(
             f"create or replace table {table} as "
-            f"select *, '{src.name}' as _source_file, now()::timestamp as _loaded_at "
-            f"from read_csv('{src.as_posix()}', header=true, all_varchar=true)"
+            + " union all by name ".join(selects)
         )
         n = _log_load(con, run_id, table)
     finally:
         con.close()
-    if n != expected:
+    if not delta_files and n != expected:
         log.warning("%s: %s rows loaded, dataset guide says %s", table, n, expected)
+    elif delta_files:
+        log.info("%s: loaded %s rows including %s incremental file(s)", table, n, len(delta_files))
     return n
 
 

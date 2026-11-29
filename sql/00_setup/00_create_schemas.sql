@@ -21,6 +21,12 @@ create table if not exists audit.dq_results (
     run_id varchar, check_file varchar, check_name varchar, severity varchar,
     failed_rows bigint, status varchar, checked_at timestamp);
 
+create table if not exists audit.refresh_history (
+    refresh_seq integer, run_id varchar primary key, refreshed_at_utc timestamp,
+    batch_mode varchar, sales_rows bigint, demand_rows bigint, inventory_rows bigint,
+    medicine_scd2_rows bigint, total_net_sales_usd decimal(18,2),
+    total_unmet_packs bigint, dq_passed integer, dq_total integer);
+
 -- trim + collapse repeated spaces; blank -> NULL
 create or replace macro clean_txt(x) as nullif(regexp_replace(trim(x), '\s+', ' ', 'g'), '');
 -- clean text with a default for missing values

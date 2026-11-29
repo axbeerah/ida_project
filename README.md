@@ -17,13 +17,13 @@ Start with **[`milestone_1/README.md`](milestone_1/README.md)**: it maps every r
  data/raw/*.csv.gz  (7 OLTP extracts, 934,448 rows)
         │  extract_raw        copy as text into schema raw (no type guessing, GTIN leading zeros kept)
         ▼
-   raw.*  ──► staging         clean + type (Transform.OLTP sheet) ──► 25 data-quality checks
+   raw.*  ──► staging         clean + type (Transform.OLTP sheet) ──► staging data-quality gates
         ▼
    stg.*  ──► dimensions      10 dimensions, persistent surrogate keys, -1 "Unknown" members,
         │                     SCD Type 2 on medicine prices, SCD Type 1 elsewhere, 2 junk dimensions
         ▼
    dwh.*  ──► facts           FactPharmacySales (transaction), FactHospitalDemand (monthly snapshot),
-        │                     FactInventorySnapshot (daily snapshot) ──► 18 reconciliation / FK checks
+        │                     FactInventorySnapshot (daily snapshot) ──► reconciliation / FK checks
         ▼
   mart.*  ──► query layer     q1, q2, q3 (the 3 dimensional queries), kpi_monthly, what_if_base,
         │                     kpi_confidence_intervals (bootstrap), optional oversampling (sandbox.*)
@@ -96,13 +96,56 @@ sql/00_setup                       schemas, audit tables, cleaning macros
 sql/02_staging                     raw -> stg (cleaning and typing)
 sql/03_dimensions                  10 dimensions (SCD1 / SCD2 / junk / generated date)
 sql/04_facts                       3 fact tables
-sql/05_query_layer                 mart views: q1-q3, KPIs, what-if
+sql/05_query_layer                 mart views: q1-q4, KPIs, what-if
 sql/06_quality                     data-quality checks (staging and star schema)
 sql/07_oversampling                bootstrap confidence intervals + optional oversampling
 data/raw/                          the 7 source files (.csv.gz, read directly by DuckDB)
 exports/                           query-layer outputs as CSV (from the last run)
 dashboard/                         template.html + index.html (demo page) + data.json
+data/incremental/                  optional CSV delta batches, unioned with data/raw on load
 milestone_1/                       Excel workbook, docs, EDA, demo script, screenshots
-scripts/                           run_local.sh, query.py
+scripts/                           run_local.sh, query.py, simulate_refresh_batch.py, verify_m2_dual_refresh.py
 tests/                             SCD2 test
 ```
+
+## Milestone 2: repeatable dual refresh
+
+The DAG loads the original compressed extracts and unions matching files from
+`data/incremental/`. The delta generator writes only its four named `.csv` files;
+it never changes any source `.csv.gz` or workbook.
+
+Run the baseline and incremental refreshes with Airflow idle between triggers:
+
+```bash
+# Optional clean start: remove the generator's delta files and prior audit rows.
+python scripts/simulate_refresh_batch.py --reset --clear-history
+
+# Start Docker Airflow, then trigger and wait for this baseline run to succeed.
+docker compose up -d --build
+docker compose exec airflow-scheduler airflow dags trigger --run-id m2-refresh-1 pharma_sdi_data_mart
+
+# Generate the deterministic January 2026 delta batch, then trigger refresh #2.
+python scripts/simulate_refresh_batch.py --apply
+docker compose exec airflow-scheduler airflow dags trigger --run-id m2-refresh-2 pharma_sdi_data_mart
+```
+
+After the second run completes, serve the dashboard directory over HTTP so
+**Refresh Data** and **Auto-Poll (15s)** can fetch the latest `data.json`:
+
+```bash
+python -m http.server 8000 --directory dashboard
+```
+
+Open <http://127.0.0.1:8000>. The generated `dashboard/index.html` also keeps
+its most recent dataset embedded, so it remains usable offline with `file://`.
+`audit.refresh_history` keeps both Airflow runs; `python scripts/simulate_refresh_batch.py
+--reset --clear-history` prepares another clean demonstration. To run the
+isolated end-to-end verification without touching the live warehouse or exports:
+
+```bash
+python scripts/verify_m2_dual_refresh.py
+```
+
+The verifier uses a temporary DuckDB database and publishes its verified
+dashboard snapshot plus the new Q4 CSV; it does not change the live warehouse,
+raw sources, or the pre-existing export CSVs.

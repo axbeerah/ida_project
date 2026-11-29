@@ -5,6 +5,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(os.environ.get("PHARMA_DWH_HOME", Path(__file__).resolve().parents[1]))
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
+INCREMENTAL_DIR = PROJECT_ROOT / "data" / "incremental"
 SQL_DIR = PROJECT_ROOT / "sql"
 WAREHOUSE_DIR = PROJECT_ROOT / "warehouse"
 EXPORT_DIR = PROJECT_ROOT / "exports"

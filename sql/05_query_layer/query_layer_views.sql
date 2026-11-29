@@ -172,3 +172,87 @@ select s.DiseaseCategory,
 from s left join dm using (DiseaseCategory) left join st using (DiseaseCategory)
        left join ship using (DiseaseCategory)
 order by 1;
+
+-- Q4: cold-chain medicine movement. Aggregate fact rows by natural MedicineID,
+-- then attach only the current Type 2 attributes so price history cannot fan out.
+create or replace view mart.q4_cold_chain_velocity as
+with current_medicine as (
+    select MedicineID, GenericName, FictionalBrandName, TherapeuticClass, DiseaseCategory,
+           StorageMinTempC, StorageMaxTempC
+    from dwh.dim_medicine
+    where CurrentFlag = 'Yes' and ColdChainFlag = 'Yes' and MedicineKey <> -1
+),
+sales as (
+    select m.MedicineID, sum(f.QuantitySoldPacks) as TotalPacksSold,
+           count(f.SalesTransactionID) as TotalTransactions,
+           sum(f.NetSalesAmountUSD) as NetSalesUSD,
+           sum(f.GrossMarginUSD) as GrossMarginUSD,
+           count(distinct d.YearMonth) as ActiveMonths
+    from dwh.fact_pharmacy_sales f
+    join dwh.dim_medicine m on m.MedicineKey = f.MedicineKey
+    join dwh.dim_date d on d.DateKey = f.DateKey
+    group by m.MedicineID
+),
+inventory_by_day as (
+    select m.MedicineID, d.Date as SnapshotDate,
+           sum(f.ClosingQuantityPacks) as ClosingPacks,
+           sum(f.ShippedQuantityPacks) as ShippedPacks
+    from dwh.fact_inventory_snapshot f
+    join dwh.dim_medicine m on m.MedicineKey = f.MedicineKey
+    join dwh.dim_date d on d.DateKey = f.DateKey
+    group by m.MedicineID, d.Date
+),
+latest_inventory as (
+    select MedicineID, ClosingPacks as LatestStockPacks
+    from inventory_by_day
+    qualify row_number() over (partition by MedicineID order by SnapshotDate desc) = 1
+),
+daily_outflow as (
+    select MedicineID, sum(ShippedPacks) / nullif(count(*), 0) as AvgDailyOutflowPacks
+    from inventory_by_day
+    where SnapshotDate >= (select max(SnapshotDate) from inventory_by_day) - interval 6 day
+    group by MedicineID
+),
+measures as (
+    select cm.MedicineID, cm.GenericName, cm.FictionalBrandName, cm.TherapeuticClass,
+           cm.DiseaseCategory, cm.StorageMinTempC, cm.StorageMaxTempC,
+           coalesce(s.TotalPacksSold, 0) as TotalPacksSold,
+           coalesce(s.TotalTransactions, 0) as TotalTransactions,
+           coalesce(s.NetSalesUSD, 0) as NetSalesUSD,
+           coalesce(s.GrossMarginUSD, 0) as GrossMarginUSD,
+           round(100 * s.GrossMarginUSD / nullif(s.NetSalesUSD, 0), 2) as GrossMarginPct,
+           coalesce(s.ActiveMonths, 0) as ActiveMonths,
+           coalesce(s.TotalPacksSold / nullif(s.ActiveMonths, 0), 0) as AvgMonthlyPacksSold,
+           i.LatestStockPacks,
+           round(i.LatestStockPacks / nullif(o.AvgDailyOutflowPacks, 0), 1) as DaysOfCover
+    from current_medicine cm
+    left join sales s using (MedicineID)
+    left join latest_inventory i using (MedicineID)
+    left join daily_outflow o using (MedicineID)
+),
+ranked as (
+    select *,
+           row_number() over (order by AvgMonthlyPacksSold desc, MedicineID) as VelocityRankDesc,
+           row_number() over (order by AvgMonthlyPacksSold asc, MedicineID) as VelocityRankAsc,
+           row_number() over (partition by TherapeuticClass order by AvgMonthlyPacksSold desc, MedicineID) as ClassVelocityRankDesc,
+           row_number() over (partition by TherapeuticClass order by AvgMonthlyPacksSold asc, MedicineID) as ClassVelocityRankAsc,
+           count(*) over () as OverallMedicineCount,
+           count(*) over (partition by TherapeuticClass) as ClassMedicineCount
+    from measures
+),
+classified as (
+    select *,
+           case when OverallMedicineCount <= 20 and VelocityRankDesc > ceil(OverallMedicineCount / 2.0) then 'Slow-Moving'
+                when VelocityRankDesc <= 10 then 'Fast-Moving'
+                when VelocityRankAsc <= 10 then 'Slow-Moving' else 'Mid-Tier' end as MovementTier,
+           case when ClassMedicineCount <= 20 and ClassVelocityRankDesc > ceil(ClassMedicineCount / 2.0) then 'Slow-Moving'
+                when ClassVelocityRankDesc <= 10 then 'Fast-Moving'
+                when ClassVelocityRankAsc <= 10 then 'Slow-Moving' else 'Mid-Tier' end as ClassMovementTier
+    from ranked
+)
+select MedicineID, GenericName, FictionalBrandName, TherapeuticClass, DiseaseCategory,
+       StorageMinTempC, StorageMaxTempC, TotalPacksSold, TotalTransactions, NetSalesUSD,
+       GrossMarginUSD, GrossMarginPct, ActiveMonths, AvgMonthlyPacksSold, LatestStockPacks,
+       DaysOfCover, VelocityRankDesc, VelocityRankAsc, ClassVelocityRankDesc,
+       ClassVelocityRankAsc, MovementTier, ClassMovementTier
+from classified;
