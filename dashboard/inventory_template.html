@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pharma Inventory &amp; Expiry Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f4f6f6; --panel: #fff; --ink: #132a30; --muted: #5b6e73; --line: #dbe2e3;
+  --accent: #0f766e; --stockout: #b9475a; --overstock: #c9821b; --fefo: #3d7fb8;
+  --good: #2f8a4a; --warn: #b7791f; --bad: #b83a3a;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1a1c; --panel: #162426; --ink: #e3ecec; --muted: #9db0b3; --line: #2a3b3e;
+    --accent: #4fb8b8; --stockout: #e57a8c; --overstock: #e0a54a; --fefo: #79b3e6;
+    --good: #5cc27a; --warn: #e0a54a; --bad: #ef7a7a; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 50px; display: grid; gap: 20px; }
+.phase-nav { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.phase-nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 6px; }
+.phase-nav a[aria-current="page"] { color: var(--ink); background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
+.phase-nav a:hover { color: var(--accent); }
+header { display: grid; gap: 8px; }
+.eyebrow, .mono { font-family: var(--mono); }
+.eyebrow, .muted { color: var(--muted); }
+.eyebrow { font-size: 12px; }
+h1 { margin: 0; font-size: 28px; font-weight: 600; }
+h2 { margin: 0; font-size: 19px; font-weight: 600; }
+h3 { margin: 0; font-size: 15px; }
+p { margin: 0; }
+.statusbar, .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.statusbar { padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; }
+.statusbar button, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; }
+.statusbar button { cursor: pointer; }
+.statusbar button:disabled { opacity: .6; cursor: wait; }
+label { display: inline-flex; align-items: center; gap: 6px; }
+.pill { display: inline-block; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.pill.good { color: var(--good); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.tile, section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
+.tile { padding: 12px 14px; display: grid; gap: 2px; }
+.tile .value { font: 500 21px var(--mono); font-variant-numeric: tabular-nums; }
+.tile .label { font-size: 12.5px; color: var(--muted); }
+.delta { color: var(--accent); font: 11.5px var(--mono); }
+section.card { padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.qtag { color: var(--accent); font: 500 12px var(--mono); }
+.panel-heading { display: grid; gap: 3px; }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.controls { font-size: 13.5px; }
+.chart { width: 100%; overflow: hidden; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart svg text { fill: var(--muted); font: 11px var(--mono); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-size: 12px; font-weight: 600; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.matrix-value { display: grid; white-space: nowrap; }
+footer { color: var(--muted); font-size: 12.5px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) { .wrap { padding: 14px 12px 32px; } section.card { padding: 14px; } h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <nav class="phase-nav" aria-label="Dashboard phases">
+    <a href="index.html">Phase 1: Sales &amp; Demand</a>
+    <a href="inventory.html" aria-current="page">Phase 2: Inventory &amp; Expiry</a>
+  </nav>
+  <header>
+    <div class="eyebrow">Milestone 2 · Inventory &amp; expiry data mart</div>
+    <h1>Pharma Inventory &amp; Expiry Monitor</h1>
+    <p class="muted">Warehouse stock health, near-expiry financial exposure, and FEFO dispatch compliance.</p>
+    <div class="statusbar" aria-label="Refresh status">
+      <span id="batchBadge" class="pill">Unknown</span>
+      <span id="dqBadge" class="pill">DQ pending</span>
+      <span id="partitionCount" class="muted">SnapshotDate partitions: –</span>
+      <button id="refreshBtn" type="button">Refresh Data</button>
+      <label><input id="autoPoll" type="checkbox"> Auto-poll (15s)</label>
+      <span id="refreshStatus" class="muted" role="status" aria-live="polite"></span>
+    </div>
+  </header>
+
+  <section class="card" id="stockPanel">
+    <div class="panel-heading">
+      <div class="qtag">P2 · Regional warehouse stock position</div>
+      <h2>Regional Warehouse Stockout vs. Overstock Monitor</h2>
+    </div>
+    <div class="controls">
+      <label for="warehouseFilter">Warehouse <select id="warehouseFilter"><option value="">All warehouses</option></select></label>
+      <label for="classFilter">Therapeutic class <select id="classFilter"><option value="">All therapeutic classes</option></select></label>
+    </div>
+    <div class="tiles" id="stockKpis"></div>
+    <div>
+      <h3>Stockout and overstock medicine positions by warehouse</h3>
+      <div class="legend"><span><i style="background:var(--stockout)"></i>Stockout</span><span><i style="background:var(--overstock)"></i>Overstock</span></div>
+      <div class="chart" id="stockChart"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="panel-heading">
+      <div class="qtag">P2 · FinancialAtRiskUSD × remaining shelf life</div>
+      <h2>Near-Expiry Risk Matrix</h2>
+    </div>
+    <div class="tiles" id="riskKpis"></div>
+    <div class="row2">
+      <div>
+        <h3>Warehouse × expiry bucket</h3>
+        <div class="tablewrap"><table id="riskMatrix"></table></div>
+      </div>
+      <div>
+        <h3>Top at-risk batches</h3>
+        <div class="tablewrap"><table id="riskBatches"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="panel-heading">
+      <div class="qtag">P2 · First-expiry-first-out dispatch ordering</div>
+      <h2>FEFO Compliance Leaderboard by Warehouse</h2>
+    </div>
+    <div class="row2">
+      <div>
+        <h3>FEFOCompliancePct</h3>
+        <div class="chart" id="fefoChart"></div>
+      </div>
+      <div>
+        <h3>Recent FEFO violation batch pairs</h3>
+        <div class="tablewrap"><table id="fefoViolations"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <h3>Refresh audit · audit.p2_refresh_history</h3>
+    <div class="tablewrap"><table id="refreshHistory"></table></div>
+    <div id="footerNote"></div>
+  </footer>
+</main>
+<script>
+let DATA = /*__INVENTORY_DATA__*/null;
+const $ = id => document.getElementById(id);
+const buckets = ['1-30d', '31-60d', '61-90d'];
+const fmt = (n, digits = 0) => n == null ? '–' : Number(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const usd = n => n == null ? '–' : Math.abs(n) >= 1e6 ? '$' + fmt(n / 1e6, 2) + 'M' : Math.abs(n) >= 1e3 ? '$' + fmt(n / 1e3, 1) + 'k' : '$' + fmt(n, 0);
+const pct = n => n == null ? '–' : fmt(n, 1) + '%';
+const sum = (rows, key) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+const svgNs = 'http://www.w3.org/2000/svg';
+function makeSvg(container, width, height, label) {
+  container.textContent = '';
+  const svg = document.createElementNS(svgNs, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  container.appendChild(svg);
+  return svg;
+}
+function svgElement(parent, tag, attrs, text) {
+  const element = document.createElementNS(svgNs, tag);
+  Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
+  if (text != null) element.textContent = text;
+  parent.appendChild(element);
+  return element;
+}
+function renderTable(id, columns, rows) {
+  const table = $(id);
+  table.textContent = '';
+  const head = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  columns.forEach(column => {
+    const th = document.createElement('th');
+    th.textContent = column.label;
+    if (column.numeric) th.className = 'n';
+    headerRow.appendChild(th);
+  });
+  head.appendChild(headerRow);
+  table.appendChild(head);
+  const body = document.createElement('tbody');
+  rows.forEach(row => {
+    const tr = document.createElement('tr');
+    columns.forEach(column => {
+      const td = document.createElement('td');
+      if (column.numeric) td.className = 'n';
+      const value = column.render ? column.render(row) : row[column.key];
+      if (value instanceof Node) td.appendChild(value);
+      else td.textContent = value == null ? '–' : String(value);
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+}
+function tile(parent, value, label, delta) {
+  const item = document.createElement('div');
+  item.className = 'tile';
+  const amount = document.createElement('div');
+  amount.className = 'value';
+  amount.textContent = value;
+  const caption = document.createElement('div');
+  caption.className = 'label';
+  caption.textContent = label;
+  item.append(amount, caption);
+  if (delta) {
+    const detail = document.createElement('div');
+    detail.className = 'delta';
+    detail.textContent = delta;
+    item.appendChild(detail);
+  }
+  parent.appendChild(item);
+}
+function populateSelect(select, values, placeholder, previous) {
+  select.textContent = '';
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = placeholder;
+  select.appendChild(all);
+  values.forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.value;
+    option.textContent = item.label;
+    select.appendChild(option);
+  });
+  select.value = values.some(item => item.value === previous) ? previous : '';
+}
+function renderStockChart(rows) {
+  const warehouses = [...new Map(rows.map(row => [row.WarehouseID, row.WarehouseName])).entries()];
+  const container = $('stockChart');
+  if (!warehouses.length) { container.textContent = 'No warehouse positions match these filters.'; return; }
+  const width = Math.max(320, container.clientWidth || 600);
+  const rowHeight = 42, height = warehouses.length * rowHeight + 12;
+  const margin = { left: 140, right: 48, top: 8 };
+  const chartWidth = Math.max(40, width - margin.left - margin.right);
+  const counts = warehouses.map(([id, name]) => ({
+    id, name,
+    stockout: rows.filter(row => row.WarehouseID === id && row.Status === 'Stockout').length,
+    overstock: rows.filter(row => row.WarehouseID === id && row.Status === 'Overstock').length
+  }));
+  const maxValue = Math.max(1, ...counts.map(row => Math.max(row.stockout, row.overstock)));
+  const svg = makeSvg(container, width, height, 'Stockout and overstock positions by warehouse');
+  counts.forEach((row, index) => {
+    const y = margin.top + index * rowHeight;
+    svgElement(svg, 'text', { x: margin.left - 8, y: y + 15, 'text-anchor': 'end' }, row.name);
+    [[row.stockout, 'var(--stockout)', 0], [row.overstock, 'var(--overstock)', 19]].forEach(([value, color, offset]) => {
+      const barWidth = chartWidth * value / maxValue;
+      svgElement(svg, 'rect', { x: margin.left, y: y + offset, width: Math.max(value ? 1 : 0, barWidth), height: 14, rx: 3, fill: color });
+      svgElement(svg, 'text', { x: margin.left + barWidth + 5, y: y + offset + 11 }, fmt(value));
+    });
+  });
+}
+function renderFefoChart(rows) {
+  const container = $('fefoChart');
+  if (!rows.length) { container.textContent = 'No FEFO dispatch events are available.'; return; }
+  const width = Math.max(320, container.clientWidth || 500);
+  const rowHeight = 32, height = rows.length * rowHeight + 12;
+  const margin = { left: 145, right: 54, top: 8 };
+  const chartWidth = width - margin.left - margin.right;
+  const svg = makeSvg(container, width, height, 'FEFO compliance percentage by warehouse');
+  rows.forEach((row, index) => {
+    const y = margin.top + index * rowHeight;
+    const value = Math.max(0, Math.min(100, Number(row.FEFOCompliancePct) || 0));
+    const barWidth = chartWidth * value / 100;
+    svgElement(svg, 'text', { x: margin.left - 8, y: y + 15, 'text-anchor': 'end' }, row.WarehouseName);
+    svgElement(svg, 'rect', { x: margin.left, y, width: chartWidth, height: 20, rx: 3, fill: 'var(--line)' });
+    svgElement(svg, 'rect', { x: margin.left, y, width: barWidth, height: 20, rx: 3, fill: 'var(--fefo)' });
+    svgElement(svg, 'text', { x: margin.left + chartWidth + 6, y: y + 14 }, pct(value));
+  });
+}
+function renderDashboard(data) {
+  if (!data) return;
+  const stockRows = data.stockout_overstock || [];
+  const previousWarehouse = $('warehouseFilter').value;
+  const previousClass = $('classFilter').value;
+  const warehouseOptions = [...new Map(stockRows.map(row => [row.WarehouseID, row.WarehouseName]))]
+    .map(([value, label]) => ({ value, label }));
+  const classOptions = [...new Set(stockRows.map(row => row.TherapeuticClass).filter(Boolean))]
+    .sort().map(value => ({ value, label: value }));
+  populateSelect($('warehouseFilter'), warehouseOptions, 'All warehouses', previousWarehouse);
+  populateSelect($('classFilter'), classOptions, 'All therapeutic classes', previousClass);
+
+  const history = data.refresh_history || [];
+  const latest = history.length ? history[history.length - 1] : null;
+  const prior = history.length > 1 ? history[history.length - 2] : null;
+  const mode = data.batch_mode === 'incremental' ? 'Incremental' : 'Baseline';
+  $('batchBadge').textContent = mode;
+  $('batchBadge').className = 'pill ' + (mode === 'Incremental' ? 'warn' : 'good');
+  $('dqBadge').textContent = `DQ Passed ${data.dq_passed || 0}/${data.dq_total || 0}`;
+  $('dqBadge').className = 'pill ' + (data.dq_passed === data.dq_total && data.dq_total ? 'good' : 'warn');
+  $('partitionCount').textContent = `SnapshotDate partitions: ${fmt(data.partition_count)}`;
+
+  const selectedWarehouse = $('warehouseFilter').value;
+  const selectedClass = $('classFilter').value;
+  const filtered = stockRows.filter(row =>
+    (!selectedWarehouse || row.WarehouseID === selectedWarehouse) &&
+    (!selectedClass || row.TherapeuticClass === selectedClass));
+  const stockKpis = $('stockKpis');
+  stockKpis.textContent = '';
+  const stockoutCount = filtered.filter(row => row.Status === 'Stockout').length;
+  const overstockCount = filtered.filter(row => row.Status === 'Overstock').length;
+  const criticalCount = filtered.filter(row => row.Status === 'Critical Low').length;
+  tile(stockKpis, fmt(stockoutCount), 'stockout warehouse-medicine positions');
+  tile(stockKpis, fmt(criticalCount), 'critical-low positions (≤14 days cover)');
+  tile(stockKpis, fmt(overstockCount), 'overstock positions (>90 days cover)');
+  tile(stockKpis, fmt(sum(filtered, 'ClosingQuantityPacks')), 'closing packs across filtered positions');
+  renderStockChart(filtered);
+
+  const riskRows = data.risk_by_warehouse_bucket || [];
+  const riskTiles = $('riskKpis');
+  riskTiles.textContent = '';
+  const riskTotals = Object.fromEntries(buckets.map(bucket => [bucket, {
+    dollars: sum(riskRows.filter(row => row.Bucket === bucket), 'FinancialAtRiskUSD'),
+    packs: sum(riskRows.filter(row => row.Bucket === bucket), 'PacksAtRisk')
+  }]));
+  const riskDelta = prior && latest
+    ? `Δ ${Number(latest.at_risk_30_90_usd) - Number(prior.at_risk_30_90_usd) >= 0 ? '+' : ''}${usd(Number(latest.at_risk_30_90_usd) - Number(prior.at_risk_30_90_usd))} vs prior refresh`
+    : '';
+  tile(riskTiles, usd(riskTotals['1-30d'].dollars), `1-30d · ${fmt(riskTotals['1-30d'].packs)} packs at risk`);
+  tile(riskTiles, usd(riskTotals['31-60d'].dollars), `31-60d · ${fmt(riskTotals['31-60d'].packs)} packs at risk`);
+  tile(riskTiles, usd(riskTotals['61-90d'].dollars), `61-90d · ${fmt(riskTotals['61-90d'].packs)} packs at risk`);
+  tile(riskTiles, usd(riskTotals['31-60d'].dollars + riskTotals['61-90d'].dollars), '31-90d total financial risk', riskDelta);
+  const fefoDelta = prior && latest
+    ? `Δ ${(Number(latest.overall_fefo_pct) - Number(prior.overall_fefo_pct) >= 0 ? '+' : '')}${fmt(Number(latest.overall_fefo_pct) - Number(prior.overall_fefo_pct), 2)} pts vs prior refresh`
+    : '';
+  const overallFefo = latest ? latest.overall_fefo_pct : null;
+  tile(riskTiles, pct(overallFefo), 'overall FEFO compliance', fefoDelta);
+
+  const matrixMap = new Map();
+  riskRows.forEach(row => {
+    if (!matrixMap.has(row.WarehouseID)) matrixMap.set(row.WarehouseID, { WarehouseID: row.WarehouseID, WarehouseName: row.WarehouseName });
+    matrixMap.get(row.WarehouseID)[row.Bucket] = row;
+  });
+  renderTable('riskMatrix', [
+    { label: 'Warehouse', key: 'WarehouseName' },
+    ...buckets.map(bucket => ({ label: bucket, render: row => {
+      const value = row[bucket] || {};
+      const cell = document.createElement('span');
+      cell.className = 'matrix-value';
+      cell.textContent = `${usd(value.FinancialAtRiskUSD)} · ${fmt(value.PacksAtRisk)} packs`;
+      return cell;
+    } }))
+  ], [...matrixMap.values()].sort((a, b) => a.WarehouseName.localeCompare(b.WarehouseName)));
+  renderTable('riskBatches', [
+    { label: 'Warehouse', key: 'WarehouseName' },
+    { label: 'Medicine / class', render: row => `${row.GenericName} · ${row.TherapeuticClass}` },
+    { label: 'Batch', key: 'ProductionBatchID' },
+    { label: 'Bucket', key: 'Bucket' },
+    { label: 'Days left', numeric: true, render: row => fmt(row.DaysRemaining) },
+    { label: 'Packs', numeric: true, render: row => fmt(row.PacksAtRisk) },
+    { label: 'Financial at risk', numeric: true, render: row => usd(row.FinancialAtRiskUSD) }
+  ], data.top_at_risk_batches || []);
+
+  const fefoRows = data.fefo_by_warehouse || [];
+  renderFefoChart(fefoRows);
+  renderTable('fefoViolations', [
+    { label: 'Date', key: 'SnapshotDate' },
+    { label: 'Warehouse', key: 'WarehouseName' },
+    { label: 'Medicine', key: 'GenericName' },
+    { label: 'Earlier-expiry batch', render: row => `${row.EarlierExpiryBatchID} · ${row.EarlierExpiryDate}` },
+    { label: 'Dispatched batch', render: row => `${row.DispatchedBatchID} · ${row.DispatchedExpiryDate}` },
+    { label: 'Shipped packs', numeric: true, render: row => fmt(row.ShippedQuantityPacks) }
+  ], data.fefo_violations || []);
+  renderTable('refreshHistory', [
+    { label: 'Refresh #', numeric: true, render: row => fmt(row.refresh_seq) },
+    { label: 'Timestamp UTC', key: 'run_ts' },
+    { label: 'Mode', render: row => row.batch_mode === 'incremental' ? 'Incremental' : 'Baseline' },
+    { label: 'Manufacturing rows', numeric: true, render: row => fmt(row.manufacturing_rows) },
+    { label: 'Delivery rows', numeric: true, render: row => fmt(row.delivery_rows) },
+    { label: 'Snapshot rows', numeric: true, render: row => fmt(row.snapshot_rows) },
+    { label: 'SnapshotDate partitions', numeric: true, render: row => fmt(row.partition_count) },
+    { label: 'Financial at risk (31-90d)', numeric: true, render: row => usd(row.at_risk_30_90_usd) },
+    { label: 'FEFO compliance', numeric: true, render: row => pct(row.overall_fefo_pct) },
+    { label: 'DQ passed/total', numeric: true, render: row => `${fmt(row.dq_passed)}/${fmt(row.dq_total)}` }
+  ], history);
+  $('footerNote').textContent = `Latest export: ${data.generated_at || 'timestamp unavailable'}. Values are derived from the Phase 2 DuckDB warehouse.`;
+}
+
+renderDashboard(DATA);
+['warehouseFilter', 'classFilter'].forEach(id => $(id).addEventListener('change', () => renderDashboard(DATA)));
+window.addEventListener('resize', () => renderDashboard(DATA));
+async function refreshData() {
+  const button = $('refreshBtn');
+  if (window.location.protocol === 'file:') {
+    $('refreshStatus').textContent = 'Offline snapshot active; live refresh requires serving this folder over HTTP.';
+    return;
+  }
+  button.disabled = true;
+  $('refreshStatus').textContent = 'Fetching inventory_data.json…';
+  try {
+    const response = await fetch('inventory_data.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    DATA = data;
+    renderDashboard(DATA);
+    $('refreshStatus').textContent = 'Updated from the latest inventory refresh.';
+  } catch (error) {
+    $('refreshStatus').textContent = 'Refresh failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+$('refreshBtn').addEventListener('click', refreshData);
+if (window.location.protocol === 'file:') {
+  $('autoPoll').disabled = true;
+  $('refreshStatus').textContent = 'Offline snapshot active; live refresh requires HTTP.';
+}
+$('autoPoll').addEventListener('change', function () {
+  if (window.refreshTimer) window.clearInterval(window.refreshTimer);
+  window.refreshTimer = this.checked ? window.setInterval(refreshData, 15000) : null;
+});
+</script>
+</body>
+</html>

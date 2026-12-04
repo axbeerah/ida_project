@@ -149,3 +149,17 @@ python scripts/verify_m2_dual_refresh.py
 The verifier uses a temporary DuckDB database and publishes its verified
 dashboard snapshot plus the new Q4 CSV; it does not change the live warehouse,
 raw sources, or the pre-existing export CSVs.
+
+### Phase 2: inventory and expiry dashboard
+
+The Phase 2 inventory DAG exports its marts and audit history to
+`dashboard/inventory_data.json`, then compiles the embedded offline snapshot
+as `dashboard/inventory.html`. Both dashboards link to each other in the top
+navigation. To use **Refresh Data** and optional auto-polling, serve the
+dashboard directory over HTTP; opening the compiled page with `file://` uses
+its embedded snapshot.
+
+Run the end-to-end Phase 2 baseline/incremental gate with
+`python scripts/verify_p2_dual_refresh.py`. To remove the generated incremental
+batch and clear Phase 2 refresh history afterward, run
+`python -m scripts.simulate_p2_refresh_batch --reset --clear-history`.
