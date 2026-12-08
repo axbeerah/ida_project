@@ -45,6 +45,12 @@ git clone <this repo> && cd pharma-sdi-data-mart
 docker compose up --build
 ```
 
+The Compose setup bind-mounts only the directories used by the DAGs instead of
+the entire Windows checkout, avoiding mounts for repository metadata,
+documentation, and unrelated assets. Airflow task logs use a shared Docker
+volume, and provider/plugin loading is lazy to reduce startup work on
+resource-constrained Docker Desktop/WSL2 systems.
+
 1. Open <http://localhost:8080> and log in with `admin` / `admin`.
 2. Turn on the DAG **`pharma_sdi_data_mart`**. It runs once straight away; or press ▶ *Trigger DAG*.
 3. When every task is green, open `dashboard/index.html` in a browser, or query the warehouse:

@@ -1,4 +1,4 @@
 MedicineID,GenericName,FictionalBrandName,TherapeuticClass,DiseaseCategory,StorageMinTempC,StorageMaxTempC,TotalPacksSold,TotalTransactions,NetSalesUSD,GrossMarginUSD,GrossMarginPct,ActiveMonths,AvgMonthlyPacksSold,LatestStockPacks,DaysOfCover,VelocityRankDesc,VelocityRankAsc,ClassVelocityRankDesc,ClassVelocityRankAsc,MovementTier,ClassMovementTier
-MED007,Insulin Glargine,ClariInsulin07,Long-acting insulin,Diabetes Mellitus,2.0,8.0,5160,4229,255697.01,64105.01,25.07,36,143.33333333333334,2900,203.0,1,3,1,1,Fast-Moving,Fast-Moving
-MED008,Insulin Aspart,ClariInsulin08,Rapid-acting insulin,Diabetes Mellitus,2.0,8.0,4233,3487,204265.39,51621.89,25.27,35,120.94285714285714,2882,171.0,3,1,1,1,Slow-Moving,Fast-Moving
-MED009,Semaglutide,ClariSemaglu09,GLP-1 receptor agonist,Diabetes Mellitus,2.0,8.0,4297,3449,515282.44,130230.44,25.27,30,143.23333333333332,2915,240.1,2,2,1,1,Fast-Moving,Fast-Moving
+MED009,Semaglutide,ClariSemaglu09,GLP-1 receptor agonist,Diabetes Mellitus,2.0,8.0,4083,3409,490526.92,114890.92,23.42,29,140.79310344827587,0,,2,2,1,1,Fast-Moving,Fast-Moving
+MED007,Insulin Glargine,ClariInsulin07,Long-acting insulin,Diabetes Mellitus,2.0,8.0,4956,4189,245712.30,57384.30,23.35,35,141.6,0,,1,3,1,1,Fast-Moving,Fast-Moving
+MED008,Insulin Aspart,ClariInsulin08,Rapid-acting insulin,Diabetes Mellitus,2.0,8.0,4048,3447,195600.20,45824.20,23.43,34,119.05882352941177,9675,389.2,3,1,1,1,Slow-Moving,Fast-Moving

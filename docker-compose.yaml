@@ -10,7 +10,9 @@ x-airflow-env: &airflow-env
   AIRFLOW__CORE__DAG_FILE_PROCESSOR_TIMEOUT: "120"
   AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
   AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "60"
-  AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "120"
+  AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "60"
+  AIRFLOW__CORE__LAZY_LOAD_PROVIDERS: "True"
+  AIRFLOW__CORE__LAZY_LOAD_PLUGINS: "True"
   AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
   AIRFLOW__WEBSERVER__WEB_SERVER_HOST: "0.0.0.0"
   AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
@@ -49,7 +51,14 @@ services:
         condition: service_healthy
     environment: *airflow-env
     volumes:
-      - ./:/opt/airflow/project
+      - ./dags:/opt/airflow/project/dags
+      - ./etl:/opt/airflow/project/etl
+      - ./sql:/opt/airflow/project/sql
+      - ./data:/opt/airflow/project/data
+      - ./warehouse:/opt/airflow/project/warehouse
+      - ./exports:/opt/airflow/project/exports
+      - ./dashboard:/opt/airflow/project/dashboard
+      - airflow-logs:/opt/airflow/logs
     command: >
       bash -c "airflow db migrate &&
       (airflow users create --username admin --password admin --firstname SDI --lastname Admin --role Admin --email admin@example.com || true)"
@@ -63,7 +72,14 @@ services:
         condition: service_completed_successfully
     environment: *airflow-env
     volumes:
-      - ./:/opt/airflow/project
+      - ./dags:/opt/airflow/project/dags
+      - ./etl:/opt/airflow/project/etl
+      - ./sql:/opt/airflow/project/sql
+      - ./data:/opt/airflow/project/data
+      - ./warehouse:/opt/airflow/project/warehouse
+      - ./exports:/opt/airflow/project/exports
+      - ./dashboard:/opt/airflow/project/dashboard
+      - airflow-logs:/opt/airflow/logs
     ports:
       - "8081:8080"
     command: >
@@ -85,8 +101,16 @@ services:
         condition: service_completed_successfully
     environment: *airflow-env
     volumes:
-      - ./:/opt/airflow/project
+      - ./dags:/opt/airflow/project/dags
+      - ./etl:/opt/airflow/project/etl
+      - ./sql:/opt/airflow/project/sql
+      - ./data:/opt/airflow/project/data
+      - ./warehouse:/opt/airflow/project/warehouse
+      - ./exports:/opt/airflow/project/exports
+      - ./dashboard:/opt/airflow/project/dashboard
+      - airflow-logs:/opt/airflow/logs
     command: airflow scheduler
 
 volumes:
   ida_project_postgres-db-volume:
+  airflow-logs:
