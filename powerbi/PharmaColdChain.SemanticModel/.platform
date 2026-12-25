@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "PharmaColdChain"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "d2e25861-a39c-4080-8176-45f24f41e86f"
+  }
+}

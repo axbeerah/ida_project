@@ -9,6 +9,7 @@ copy (
         f.DateKey,
         f.WarehouseKey,
         f.LotKey,
+        f.BatchWarehouseKey,
         f.MedicineKey,
         f.InventoryStatus,
         f.OpeningQuantityPacks,

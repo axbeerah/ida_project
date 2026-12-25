@@ -54,14 +54,18 @@ label { display: inline-flex; align-items: center; gap: 6px; }
 section.card { padding: 18px; display: grid; gap: 14px; min-width: 0; }
 .qtag { color: var(--accent); font: 500 12px var(--mono); }
 .panel-heading { display: grid; gap: 3px; }
-.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px; }
 .controls { font-size: 13.5px; }
 .chart { width: 100%; overflow: hidden; }
 .chart svg { display: block; width: 100%; height: auto; }
 .chart svg text { fill: var(--muted); font: 11px var(--mono); }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; }
+.wrap > *, .row2 > *, section.card > * { min-width: 0; }
 .tablewrap { overflow-x: auto; }
+.tablewrap.scroll { max-height: 420px; overflow-y: auto; }
+.tablewrap.scroll th { position: sticky; top: 0; background: var(--panel); }
+.nowrap { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -79,12 +83,13 @@ footer { color: var(--muted); font-size: 12.5px; }
     <a href="inventory.html" aria-current="page">Phase 2: Inventory &amp; Expiry</a>
   </nav>
   <header>
-    <div class="eyebrow">Milestone 2 · Inventory &amp; expiry data mart</div>
+    <div class="eyebrow">Milestone 3 · Inventory, expiry &amp; replenishment data mart</div>
     <h1>Pharma Inventory &amp; Expiry Monitor</h1>
     <p class="muted">Warehouse stock health, near-expiry financial exposure, and FEFO dispatch compliance.</p>
     <div class="statusbar" aria-label="Refresh status">
       <span id="batchBadge" class="pill">Unknown</span>
       <span id="dqBadge" class="pill">DQ pending</span>
+      <span id="asOf" class="muted">Stock as of –</span>
       <span id="partitionCount" class="muted">SnapshotDate partitions: –</span>
       <button id="refreshBtn" type="button">Refresh Data</button>
       <label><input id="autoPoll" type="checkbox"> Auto-poll (15s)</label>
@@ -113,6 +118,7 @@ footer { color: var(--muted); font-size: 12.5px; }
     <div class="panel-heading">
       <div class="qtag">P2 · FinancialAtRiskUSD × remaining shelf life</div>
       <h2>Near-Expiry Risk Matrix</h2>
+      <p class="muted">Stock on hand that expires within 90 days of the stock date, valued at the current wholesale price.</p>
     </div>
     <div class="tiles" id="riskKpis"></div>
     <div class="row2">
@@ -131,15 +137,17 @@ footer { color: var(--muted); font-size: 12.5px; }
     <div class="panel-heading">
       <div class="qtag">P2 · First-expiry-first-out dispatch ordering</div>
       <h2>FEFO Compliance Leaderboard by Warehouse</h2>
+      <p class="muted" id="fefoBasis"></p>
     </div>
+    <div class="tiles" id="fefoKpis"></div>
     <div class="row2">
       <div>
-        <h3>FEFOCompliancePct</h3>
+        <h3>Compliant share of dispatches with a batch choice</h3>
         <div class="chart" id="fefoChart"></div>
       </div>
       <div>
         <h3>Recent FEFO violation batch pairs</h3>
-        <div class="tablewrap"><table id="fefoViolations"></table></div>
+        <div class="tablewrap scroll" tabindex="0" aria-label="Recent FEFO violations"><table id="fefoViolations"></table></div>
       </div>
     </div>
   </section>
@@ -194,6 +202,7 @@ function renderTable(id, columns, rows) {
     columns.forEach(column => {
       const td = document.createElement('td');
       if (column.numeric) td.className = 'n';
+      if (column.nowrap) td.className = 'nowrap';
       const value = column.render ? column.render(row) : row[column.key];
       if (value instanceof Node) td.appendChild(value);
       else td.textContent = value == null ? '–' : String(value);
@@ -241,7 +250,7 @@ function renderStockChart(rows) {
   if (!warehouses.length) { container.textContent = 'No warehouse positions match these filters.'; return; }
   const width = Math.max(320, container.clientWidth || 600);
   const rowHeight = 42, height = warehouses.length * rowHeight + 12;
-  const margin = { left: 140, right: 48, top: 8 };
+  const margin = { left: 205, right: 48, top: 8 };
   const chartWidth = Math.max(40, width - margin.left - margin.right);
   const counts = warehouses.map(([id, name]) => ({
     id, name,
@@ -265,17 +274,18 @@ function renderFefoChart(rows) {
   if (!rows.length) { container.textContent = 'No FEFO dispatch events are available.'; return; }
   const width = Math.max(320, container.clientWidth || 500);
   const rowHeight = 32, height = rows.length * rowHeight + 12;
-  const margin = { left: 145, right: 54, top: 8 };
+  const margin = { left: 205, right: 60, top: 8 };
   const chartWidth = width - margin.left - margin.right;
   const svg = makeSvg(container, width, height, 'FEFO compliance percentage by warehouse');
   rows.forEach((row, index) => {
     const y = margin.top + index * rowHeight;
+    const known = row.FEFOCompliancePct != null;
     const value = Math.max(0, Math.min(100, Number(row.FEFOCompliancePct) || 0));
     const barWidth = chartWidth * value / 100;
     svgElement(svg, 'text', { x: margin.left - 8, y: y + 15, 'text-anchor': 'end' }, row.WarehouseName);
     svgElement(svg, 'rect', { x: margin.left, y, width: chartWidth, height: 20, rx: 3, fill: 'var(--line)' });
     svgElement(svg, 'rect', { x: margin.left, y, width: barWidth, height: 20, rx: 3, fill: 'var(--fefo)' });
-    svgElement(svg, 'text', { x: margin.left + chartWidth + 6, y: y + 14 }, pct(value));
+    svgElement(svg, 'text', { x: margin.left + chartWidth + 6, y: y + 14 }, known ? pct(value) : 'no data');
   });
 }
 function renderDashboard(data) {
@@ -292,12 +302,20 @@ function renderDashboard(data) {
 
   const history = data.refresh_history || [];
   const latest = history.length ? history[history.length - 1] : null;
-  const prior = history.length > 1 ? history[history.length - 2] : null;
+  const previous = history.length > 1 ? history[history.length - 2] : null;
+  // compare only refreshes that were measured with the same KPI definitions
+  const prior = previous && latest.metric_version != null && previous.metric_version === latest.metric_version ? previous : null;
+  const change = (key, format) => {
+    if (!prior) return '';
+    const difference = Number(latest[key]) - Number(prior[key]);
+    return `Δ ${difference < 0 ? '−' : '+'}${format(Math.abs(difference))} vs prior refresh`;
+  };
   const mode = data.batch_mode === 'incremental' ? 'Incremental' : 'Baseline';
   $('batchBadge').textContent = mode;
   $('batchBadge').className = 'pill ' + (mode === 'Incremental' ? 'warn' : 'good');
   $('dqBadge').textContent = `DQ Passed ${data.dq_passed || 0}/${data.dq_total || 0}`;
   $('dqBadge').className = 'pill ' + (data.dq_passed === data.dq_total && data.dq_total ? 'good' : 'warn');
+  $('asOf').textContent = `Stock as of ${data.as_of_date || '–'}`;
   $('partitionCount').textContent = `SnapshotDate partitions: ${fmt(data.partition_count)}`;
 
   const selectedWarehouse = $('warehouseFilter').value;
@@ -313,7 +331,10 @@ function renderDashboard(data) {
   tile(stockKpis, fmt(stockoutCount), 'stockout warehouse-medicine positions');
   tile(stockKpis, fmt(criticalCount), 'critical-low positions (≤14 days cover)');
   tile(stockKpis, fmt(overstockCount), 'overstock positions (>90 days cover)');
-  tile(stockKpis, fmt(sum(filtered, 'ClosingQuantityPacks')), 'closing packs across filtered positions');
+  const unfiltered = !selectedWarehouse && !selectedClass;
+  tile(stockKpis, fmt(sum(filtered, 'ClosingQuantityPacks')), 'packs on hand, all open lots', unfiltered ? change('closing_packs', fmt) : '');
+  const transit = data.in_transit || {};
+  tile(stockKpis, fmt(transit.packs), `packs in transit · ${fmt(transit.lines)} shipment lines, all warehouses`, change('in_transit_packs', fmt));
   renderStockChart(filtered);
 
   const riskRows = data.risk_by_warehouse_bucket || [];
@@ -323,18 +344,18 @@ function renderDashboard(data) {
     dollars: sum(riskRows.filter(row => row.Bucket === bucket), 'FinancialAtRiskUSD'),
     packs: sum(riskRows.filter(row => row.Bucket === bucket), 'PacksAtRisk')
   }]));
-  const riskDelta = prior && latest
-    ? `Δ ${Number(latest.at_risk_30_90_usd) - Number(prior.at_risk_30_90_usd) >= 0 ? '+' : ''}${usd(Number(latest.at_risk_30_90_usd) - Number(prior.at_risk_30_90_usd))} vs prior refresh`
-    : '';
   tile(riskTiles, usd(riskTotals['1-30d'].dollars), `1-30d · ${fmt(riskTotals['1-30d'].packs)} packs at risk`);
   tile(riskTiles, usd(riskTotals['31-60d'].dollars), `31-60d · ${fmt(riskTotals['31-60d'].packs)} packs at risk`);
   tile(riskTiles, usd(riskTotals['61-90d'].dollars), `61-90d · ${fmt(riskTotals['61-90d'].packs)} packs at risk`);
-  tile(riskTiles, usd(riskTotals['31-60d'].dollars + riskTotals['61-90d'].dollars), '31-90d total financial risk', riskDelta);
-  const fefoDelta = prior && latest
-    ? `Δ ${(Number(latest.overall_fefo_pct) - Number(prior.overall_fefo_pct) >= 0 ? '+' : '')}${fmt(Number(latest.overall_fefo_pct) - Number(prior.overall_fefo_pct), 2)} pts vs prior refresh`
-    : '';
-  const overallFefo = latest ? latest.overall_fefo_pct : null;
-  tile(riskTiles, pct(overallFefo), 'overall FEFO compliance', fefoDelta);
+  tile(riskTiles, usd(sum(riskRows, 'FinancialAtRiskUSD')), '1-90d total financial risk', change('at_risk_1_90_usd', usd));
+
+  const basis = data.fefo_basis || {};
+  $('fefoBasis').textContent = 'Counts only dispatches made while at least two unexpired batches of the medicine were in the warehouse. A violation means a batch that expires earlier still had stock at the end of the day.';
+  const fefoTiles = $('fefoKpis');
+  fefoTiles.textContent = '';
+  tile(fefoTiles, pct(latest ? latest.overall_fefo_pct : null), 'overall FEFO compliance', change('overall_fefo_pct', n => fmt(n, 2) + ' pts'));
+  tile(fefoTiles, fmt(basis.violations), `violations in ${fmt(basis.multi_batch_dispatches)} dispatches with a choice`);
+  tile(fefoTiles, pct(basis.all_dispatches ? 100 * (1 - basis.wms_flagged / basis.all_dispatches) : null), 'compliance reported by the WMS flag, all dispatches');
 
   const matrixMap = new Map();
   riskRows.forEach(row => {
@@ -347,7 +368,7 @@ function renderDashboard(data) {
       const value = row[bucket] || {};
       const cell = document.createElement('span');
       cell.className = 'matrix-value';
-      cell.textContent = `${usd(value.FinancialAtRiskUSD)} · ${fmt(value.PacksAtRisk)} packs`;
+      cell.textContent = row[bucket] ? `${usd(value.FinancialAtRiskUSD)} · ${fmt(value.PacksAtRisk)} packs` : '–';
       return cell;
     } }))
   ], [...matrixMap.values()].sort((a, b) => a.WarehouseName.localeCompare(b.WarehouseName)));
@@ -364,7 +385,7 @@ function renderDashboard(data) {
   const fefoRows = data.fefo_by_warehouse || [];
   renderFefoChart(fefoRows);
   renderTable('fefoViolations', [
-    { label: 'Date', key: 'SnapshotDate' },
+    { label: 'Date', key: 'SnapshotDate', nowrap: true },
     { label: 'Warehouse', key: 'WarehouseName' },
     { label: 'Medicine', key: 'GenericName' },
     { label: 'Earlier-expiry batch', render: row => `${row.EarlierExpiryBatchID} · ${row.EarlierExpiryDate}` },
@@ -373,17 +394,18 @@ function renderDashboard(data) {
   ], data.fefo_violations || []);
   renderTable('refreshHistory', [
     { label: 'Refresh #', numeric: true, render: row => fmt(row.refresh_seq) },
-    { label: 'Timestamp UTC', key: 'run_ts' },
+    { label: 'Timestamp UTC', render: row => String(row.run_ts || '–').slice(0, 19).replace('T', ' ') },
+    { label: 'Stock as of', key: 'as_of_date', nowrap: true },
     { label: 'Mode', render: row => row.batch_mode === 'incremental' ? 'Incremental' : 'Baseline' },
     { label: 'Manufacturing rows', numeric: true, render: row => fmt(row.manufacturing_rows) },
     { label: 'Delivery rows', numeric: true, render: row => fmt(row.delivery_rows) },
     { label: 'Snapshot rows', numeric: true, render: row => fmt(row.snapshot_rows) },
     { label: 'SnapshotDate partitions', numeric: true, render: row => fmt(row.partition_count) },
-    { label: 'Financial at risk (31-90d)', numeric: true, render: row => usd(row.at_risk_30_90_usd) },
+    { label: 'Financial at risk (1-90d)', numeric: true, render: row => usd(row.at_risk_1_90_usd) },
     { label: 'FEFO compliance', numeric: true, render: row => pct(row.overall_fefo_pct) },
     { label: 'DQ passed/total', numeric: true, render: row => `${fmt(row.dq_passed)}/${fmt(row.dq_total)}` }
   ], history);
-  $('footerNote').textContent = `Latest export: ${data.generated_at || 'timestamp unavailable'}. Values are derived from the Phase 2 DuckDB warehouse.`;
+  $('footerNote').textContent = `Latest export: ${data.generated_at || 'timestamp unavailable'}. Refreshes without a stock date used earlier KPI definitions. Values are derived from the Phase 2 DuckDB warehouse.`;
 }
 
 renderDashboard(DATA);

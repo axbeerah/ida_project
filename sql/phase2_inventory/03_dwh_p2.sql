@@ -90,6 +90,16 @@ from p2_batch_warehouse_source s
 where d.ProductionBatchID = s.ProductionBatchID
   and d.WarehouseLotID = s.WarehouseLotID;
 
+-- drop members left behind by retracted batches (a removed or regenerated delta file)
+delete from dwh.dim_batch_lot_warehouse
+where BatchWarehouseKey <> -1
+  and not exists (
+    select 1
+    from p2_batch_warehouse_source s
+    where s.ProductionBatchID = dwh.dim_batch_lot_warehouse.ProductionBatchID
+      and s.WarehouseLotID = dwh.dim_batch_lot_warehouse.WarehouseLotID
+);
+
 insert into dwh.dim_batch_lot_warehouse
 select nextval('dwh.seq_batch_lot_warehouse'),
        s.ProductionBatchID, s.WarehouseLotID, s.WarehouseID, s.MedicineID,
@@ -119,10 +129,10 @@ create table if not exists dwh.fact_manufacturing (
     TotalManufacturingCostUSD decimal(12,2)
 );
 
-delete from dwh.fact_manufacturing
-where ManufacturingOrderID in (
-    select ManufacturingOrderID from staging.stg_manufacturing
-);
+-- Staging always holds the complete history (baseline + every landed batch), so the two
+-- supply facts are fully reloaded. Deleting only the orders found in staging used to leave
+-- rows of retracted test batches behind for ever.
+delete from dwh.fact_manufacturing;
 
 insert into dwh.fact_manufacturing
 select
@@ -172,13 +182,7 @@ create table if not exists dwh.fact_manufacturer_delivery (
     TransitLeadTimeDays integer
 );
 
-delete from dwh.fact_manufacturer_delivery
-where exists (
-    select 1
-    from staging.stg_manufacturer_delivery s
-    where s.ShipmentID = dwh.fact_manufacturer_delivery.ShipmentID
-      and s.LineNo = dwh.fact_manufacturer_delivery.LineNo
-);
+delete from dwh.fact_manufacturer_delivery;
 
 insert into dwh.fact_manufacturer_delivery
 select
@@ -190,7 +194,7 @@ select
     coalesce(da.DateKey, -1),
     coalesce(point.MedicineKey, -1),
     coalesce(w.WarehouseKey, -1),
-    coalesce(blw.BatchWarehouseKey, -1),
+    coalesce(lot.BatchWarehouseKey, blw.BatchWarehouseKey, -1),
     d.ManufacturingOrderID,
     d.ProductionBatchID,
     d.ShippedPacks,
@@ -208,21 +212,51 @@ left join dwh.dim_medicine point
   on point.MedicineID = d.MedicineID
  and d.DispatchDate between point.EffectiveFromDate and point.EffectiveToDate
 left join dwh.dim_warehouse w on w.WarehouseID = d.DestinationWarehouseID
-left join dwh.dim_batch_lot_warehouse blw
-  on blw.ProductionBatchID = d.ProductionBatchID
- and blw.WarehouseID = d.DestinationWarehouseID;
+-- Grain guard: both lookups return at most one key per shipment line. The lot received from
+-- the line is used first, then the first lot of the same batch in the same warehouse.
+left join (
+    select w.InboundShipmentID, w.InboundShipmentLineNumber,
+           min(b.BatchWarehouseKey) as BatchWarehouseKey
+    from (select distinct InboundShipmentID, InboundShipmentLineNumber, ProductionBatchID, WarehouseLotID
+          from staging.stg_warehouse_snapshot) w
+    join dwh.dim_batch_lot_warehouse b
+      on b.ProductionBatchID = w.ProductionBatchID
+     and b.WarehouseLotID = w.WarehouseLotID
+    group by w.InboundShipmentID, w.InboundShipmentLineNumber
+) lot on lot.InboundShipmentID = d.ShipmentID
+     and lot.InboundShipmentLineNumber = d.LineNo
+left join (
+    select ProductionBatchID, WarehouseID, min(BatchWarehouseKey) as BatchWarehouseKey
+    from dwh.dim_batch_lot_warehouse
+    where BatchWarehouseKey <> -1
+    group by ProductionBatchID, WarehouseID
+) blw on blw.ProductionBatchID = d.ProductionBatchID
+     and blw.WarehouseID = d.DestinationWarehouseID;
 
+-- LotKey is the conformed dwh.dim_lot key (as in the Phase 1 facts). Lots that only exist in
+-- Phase 2 batches are added here; the Phase 2 lot dimension gets its own key column.
+insert into dwh.dim_lot
+select nextval('dwh.seq_lot'), s.* from (
+    select WarehouseLotID, any_value(ProductionBatchID), any_value(InboundShipmentID),
+           any_value(InboundShipmentLineNumber), any_value(BatchExpiryDate)
+    from staging.stg_warehouse_snapshot
+    group by WarehouseLotID) s
+where not exists (select 1 from dwh.dim_lot d where d.WarehouseLotID = s.WarehouseLotID);
+
+alter table dwh.fact_inventory_snapshot add column if not exists BatchWarehouseKey integer;
+
+-- Reload every staged snapshot and drop rows that no source holds any more. Rows that only
+-- the Phase 1 pipeline loads (data/incremental) are kept.
 delete from dwh.fact_inventory_snapshot
-where InventorySnapshotID in (
-    select InventorySnapshotID from staging.stg_warehouse_snapshot
-);
+where InventorySnapshotID in (select InventorySnapshotID from staging.stg_warehouse_snapshot)
+   or InventorySnapshotID not in (select InventorySnapshotID from stg.inventory_snapshot);
 
 insert into dwh.fact_inventory_snapshot
 select
     w.InventorySnapshotID,
     coalesce(dd.DateKey, -1),
     coalesce(wh.WarehouseKey, -1),
-    coalesce(blw.BatchWarehouseKey, -1),
+    coalesce(lot.LotKey, -1),
     coalesce(point.MedicineKey, -1),
     w.InventoryStatus,
     w.OpeningQuantityPacks,
@@ -242,13 +276,15 @@ select
     w.AdjustmentQuantityPacks,
     case when w.StockoutFlag = 'Yes' then 1 else 0 end,
     case when w.NearExpiryFlag = 'Yes' then 1 else 0 end,
-    datediff('day', w.SnapshotDate, w.BatchExpiryDate)
+    datediff('day', w.SnapshotDate, w.BatchExpiryDate),
+    coalesce(blw.BatchWarehouseKey, -1)
 from staging.stg_warehouse_snapshot w
 left join dwh.dim_date dd on dd.Date = w.SnapshotDate
 left join dwh.dim_warehouse wh on wh.WarehouseID = w.WarehouseID
 left join dwh.dim_batch_lot_warehouse blw
   on blw.ProductionBatchID = w.ProductionBatchID
  and blw.WarehouseLotID = w.WarehouseLotID
+left join dwh.dim_lot lot on lot.WarehouseLotID = w.WarehouseLotID
 left join dwh.dim_medicine point
   on point.MedicineID = w.MedicineID
  and w.SnapshotDate between point.EffectiveFromDate and point.EffectiveToDate;

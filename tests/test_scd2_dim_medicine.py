@@ -17,7 +17,10 @@ tmp = Path(tempfile.mkdtemp()) / "scd2_test.duckdb"
 os.environ["PHARMA_DWH_DB"] = str(tmp)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from etl import db  # noqa: E402
+from etl import config, db  # noqa: E402
+
+# hermetic: ignore any delta / oversampled batches sitting in the live landing zone
+config.INCREMENTAL_DIR = config.OVERSAMPLE_DIR = Path(tempfile.mkdtemp())
 
 db.run_sql_file("00_setup/00_create_schemas.sql")
 db.load_raw_file("01_master_data")

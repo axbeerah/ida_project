@@ -1,0 +1,66 @@
+{
+  "name": "Pharma Cold Chain",
+  "dataColors": [
+    "#1F6FEB",
+    "#E8710A",
+    "#0F9D8A",
+    "#8B5CF6",
+    "#D6336C",
+    "#4A5A70"
+  ],
+  "background": "#FFFFFF",
+  "foreground": "#13233A",
+  "tableAccent": "#1F6FEB",
+  "good": "#1E9E5A",
+  "neutral": "#F0A020",
+  "bad": "#D64545",
+  "minimum": "#FFFFFF",
+  "maximum": "#1F6FEB",
+  "textClasses": {
+    "label": {
+      "fontFace": "Segoe UI",
+      "color": "#4A5A70"
+    },
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "color": "#13233A"
+    },
+    "callout": {
+      "fontFace": "Segoe UI Semibold",
+      "color": "#13233A"
+    }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "spacing": [
+          {
+            "customizeSpacing": true,
+            "spaceAboveSubtitle": 1,
+            "spaceBelowSubTitle": 6,
+            "spaceAbovePlotArea": 6,
+            "verticalSpacing": 1
+          }
+        ]
+      }
+    },
+    "tableEx": {
+      "*": {
+        "actionButtonSection": [
+          {
+            "show": false
+          }
+        ]
+      }
+    },
+    "pivotTable": {
+      "*": {
+        "actionButtonSection": [
+          {
+            "show": false
+          }
+        ]
+      }
+    }
+  }
+}

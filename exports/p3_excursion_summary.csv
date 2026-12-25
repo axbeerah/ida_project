@@ -1,0 +1,30 @@
+LocationType,LocationGroup,Location,LocationKey,RegionOrMode,StorageClass,MonitoredHours,Readings,ExcursionHours,TempExcursionMinutes,HumidityExcursionMinutes,DegreeMinutes,MaxTempDeviationC,MinTempC,MaxTempC,MaxHumidityPct,ExcursionEvents,CriticalEvents,MedicinesAffected,ShipmentsAffected,PeakPacksAtRisk,LoggerAlertReadings,ShockEvents,ExcursionHourPct
+Warehouse zone,Southeast Distribution Center,WH005-AMB-01,WH005-AMB-01,South,AMB,30648,10216,102,6120,1620,17067.6,5.21,10.75,30.21,70.6,309,242,50,0,90506,34,0,0.33
+Warehouse zone,New England Cold Chain Hub,WH006-AMB-01,WH006-AMB-01,Northeast,AMB,30648,10216,99,5940,1080,15303.6,4.98,10.39,29.98,74.35,258,147,34,0,79464,33,0,0.32
+Warehouse zone,New England Cold Chain Hub,WH006-COLD-02,WH006-COLD-02,Northeast,COLD,30648,10216,129,7740,1260,13159.8,4.02,0.68,12.02,77.44,53,16,3,0,18117,43,0,0.42
+Warehouse zone,New England Cold Chain Hub,WH006-COLD-01,WH006-COLD-01,Northeast,COLD,30648,10216,120,7200,1620,11539.8,4.11,0.7,12.11,83.21,58,21,3,0,19599,40,0,0.39
+Warehouse zone,Northeast Distribution Center,WH001-AMB-01,WH001-AMB-01,Northeast,AMB,30648,10216,63,3780,720,10719.0,5.17,10.32,30.17,68.38,155,102,39,0,77908,21,0,0.21
+Warehouse zone,Southeast Distribution Center,WH005-COLD-01,WH005-COLD-01,South,COLD,30648,10216,150,9000,1080,15980.4,4.16,0.53,12.16,81.13,0,0,0,0,0,50,0,0.49
+In-transit,Continental Pharma Transport,Continental Pharma Transport - Road,CAR05-ROAD,Road,IN-TRANSIT,13320,19848,0,0,0,0.0,0.0,16.26,24.7,64.5,0,0,0,0,0,76,76,0.0
+In-transit,BlueLine Healthcare Freight,BlueLine Healthcare Freight - Road,CAR02-ROAD,Road,IN-TRANSIT,14737,22177,0,0,0,0.0,0.0,15.52,24.7,64.5,0,0,0,0,0,88,88,0.0
+Warehouse zone,Southern Distribution Center,WH003-AMB-02,WH003-AMB-02,South,AMB,30648,10216,108,6480,1440,20077.2,5.07,10.89,30.07,71.96,330,251,39,0,104076,36,0,0.35
+Warehouse zone,Midwest Distribution Center,WH002-COLD-01,WH002-COLD-01,Midwest,COLD,30648,10216,168,10080,1620,17292.6,4.16,0.52,12.16,81.36,0,0,0,0,0,56,0,0.55
+Warehouse zone,Western Distribution Center,WH004-AMB-01,WH004-AMB-01,West,AMB,30648,10216,81,4860,540,14205.6,5.2,10.01,30.2,68.19,182,112,41,0,88370,27,0,0.26
+In-transit,NorthStar Medical Logistics,NorthStar Medical Logistics - Road,CAR01-ROAD,Road,IN-TRANSIT,12258,18858,0,0,0,0.0,0.0,15.72,24.7,63.86,0,0,0,0,0,70,70,0.0
+Warehouse zone,Northeast Distribution Center,WH001-COLD-01,WH001-COLD-01,Northeast,COLD,30648,10216,183,10980,2160,20530.8,4.18,0.51,12.18,83.67,0,0,0,0,0,61,0,0.6
+Warehouse zone,Southeast Distribution Center,WH005-AMB-02,WH005-AMB-02,South,AMB,30648,10216,84,5040,540,12580.2,5.0,10.56,30.0,70.67,139,73,36,0,62281,28,0,0.27
+Warehouse zone,Western Distribution Center,WH004-COLD-01,WH004-COLD-01,West,COLD,30648,10216,129,7740,1440,11604.6,4.04,0.53,12.04,80.52,0,0,0,0,0,43,0,0.42
+Warehouse zone,Western Distribution Center,WH004-COLD-02,WH004-COLD-02,West,COLD,30648,10216,165,9900,1080,16376.4,4.16,0.51,12.16,80.25,0,0,0,0,0,55,0,0.54
+In-transit,SecureCold Transport,SecureCold Transport - Refrigerated road,CAR04-REFRIGERATED-ROAD,Refrigerated road,IN-TRANSIT,15423,22719,0,0,0,0.0,0.0,2.35,24.7,74.5,0,0,0,0,0,93,93,0.0
+Warehouse zone,Northeast Distribution Center,WH001-COLD-02,WH001-COLD-02,Northeast,COLD,30648,10216,111,6660,1260,16169.4,4.29,0.54,12.29,83.43,0,0,0,0,0,37,0,0.36
+Warehouse zone,New England Cold Chain Hub,WH006-AMB-02,WH006-AMB-02,Northeast,AMB,30648,10216,114,6840,2340,17758.8,5.22,10.26,30.22,72.71,321,178,42,0,104707,38,0,0.37
+Warehouse zone,Northeast Distribution Center,WH001-AMB-02,WH001-AMB-02,Northeast,AMB,30648,10216,102,6120,1620,17433.0,5.32,11.29,30.32,75.08,276,150,44,0,72970,34,0,0.33
+Warehouse zone,Southeast Distribution Center,WH005-COLD-02,WH005-COLD-02,South,COLD,30648,10216,132,7920,720,14934.6,4.2,0.56,12.2,80.29,0,0,0,0,0,44,0,0.43
+In-transit,MedExpress Air Cargo,MedExpress Air Cargo - Air,CAR03-AIR,Air,IN-TRANSIT,5960,10688,0,0,0,0.0,0.0,3.7,24.7,69.36,0,0,0,0,0,39,39,0.0
+Warehouse zone,Midwest Distribution Center,WH002-AMB-01,WH002-AMB-01,Midwest,AMB,30648,10216,60,3600,720,9720.0,5.25,10.38,30.25,71.26,173,93,32,0,86915,20,0,0.2
+Warehouse zone,Southern Distribution Center,WH003-AMB-01,WH003-AMB-01,South,AMB,30648,10216,57,3420,720,11097.0,5.27,11.43,30.27,73.77,167,144,39,0,89133,19,0,0.19
+Warehouse zone,Midwest Distribution Center,WH002-AMB-02,WH002-AMB-02,Midwest,AMB,30648,10216,81,4860,1260,14682.6,5.08,10.91,30.08,70.88,212,170,38,0,85973,27,0,0.26
+Warehouse zone,Western Distribution Center,WH004-AMB-02,WH004-AMB-02,West,AMB,30648,10216,117,7020,1260,20210.4,4.84,11.15,29.84,68.11,333,203,46,0,83998,39,0,0.38
+Warehouse zone,Midwest Distribution Center,WH002-COLD-02,WH002-COLD-02,Midwest,COLD,30648,10216,141,8460,1080,13950.0,4.18,0.53,12.18,81.1,0,0,0,0,0,47,0,0.46
+Warehouse zone,Southern Distribution Center,WH003-COLD-01,WH003-COLD-01,South,COLD,30648,10216,123,7380,900,12333.6,4.08,0.98,12.08,82.52,0,0,0,0,0,41,0,0.4
+Warehouse zone,Southern Distribution Center,WH003-COLD-02,WH003-COLD-02,South,COLD,30648,10216,120,7200,540,11340.0,3.5,0.53,11.5,76.15,0,0,0,0,0,40,0,0.39

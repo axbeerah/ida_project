@@ -87,6 +87,7 @@ def _run_refresh(dag, run_id):
     dag._clear_partitions(run_id=run_id)
     dag._run_sql_file("04_partition_p2.sql", run_id=run_id)
     dag._run_sql_file("05_mart_p2.sql", run_id=run_id)
+    dag._run_sql_file("06_reconcile_p2.sql", run_id=run_id)
     dag._export_summaries(run_id=run_id)
 
 
@@ -151,7 +152,7 @@ def _use_temporary_warehouse(dag, temporary):
                 con.execute(f"delete from {schema}.{table}")
         con.execute("""
             delete from audit.dq_results
-            where check_file in ('02_dq_p2.sql', '04_partition_p2.sql')
+            where check_file in ('02_dq_p2.sql', '04_partition_p2.sql', '06_reconcile_p2.sql')
         """)
 
     dag.WAREHOUSE_DIR = warehouse
@@ -174,7 +175,7 @@ def _assert_dq_passed(dag, expected_mode):
         checks = con.execute("""
             select check_name, status
             from audit.dq_results
-            where check_name between 'P2_DQ_01' and 'P2_DQ_07'
+            where check_name between 'P2_DQ_01' and 'P2_DQ_11'
             qualify row_number() over (
                 partition by check_name order by checked_at desc
             ) = 1
@@ -187,10 +188,10 @@ def _assert_dq_passed(dag, expected_mode):
         """).fetchone()
     finally:
         con.close()
-    _assert(len(checks) == 7, f"Expected all seven Phase 2 DQ gates; got {checks}")
+    _assert(len(checks) == 11, f"Expected all eleven Phase 2 DQ gates; got {checks}")
     _assert(all(status == "PASS" for _, status in checks), f"Phase 2 DQ failures: {checks}")
     _assert(history and history[0] == expected_mode, f"Wrong refresh mode in audit: {history}")
-    _assert(history[1] == history[2] == 7, f"Audit DQ count does not show 7/7: {history}")
+    _assert(history[1] == history[2] == 11, f"Audit DQ count does not show 11/11: {history}")
     return checks
 
 
@@ -203,7 +204,7 @@ def _validate_dashboard(dag):
     html = html_path.read_text(encoding="utf-8")
     _assert(data["batch_mode"] == "incremental", "Inventory dashboard JSON is not incremental")
     _assert(len(data["refresh_history"]) == 2, "Inventory dashboard omitted either refresh")
-    _assert(data["dq_passed"] == data["dq_total"] == 7, "Dashboard DQ pill is not 7/7")
+    _assert(data["dq_passed"] == data["dq_total"] == 11, "Dashboard DQ pill is not 11/11")
     _assert(data["partition_count"] > 0, "Dashboard reports no SnapshotDate partitions")
     _assert(data["top_at_risk_batches"], "Dashboard has no at-risk batch rows")
     _assert(data["fefo_by_warehouse"], "Dashboard has no warehouse FEFO metrics")
@@ -253,7 +254,7 @@ def main():
         _assert(baseline_history_count == 1,
                 f"Expected one baseline history row, got {baseline_history_count}")
         print(
-            f"PASS: Refresh #1 baseline; DQ {len(baseline_checks)}/7; "
+            f"PASS: Refresh #1 baseline; DQ {len(baseline_checks)}/11; "
             f"partitions={len(baseline_dates)}."
         )
 
@@ -312,7 +313,7 @@ def main():
                 f"FinancialAtRiskUSD did not update across refreshes: {history}")
         _assert(history[0][4] != history[1][4],
                 f"FEFOCompliancePct did not update across refreshes: {history}")
-        _assert(all(row[5] == row[6] == 7 for row in history),
+        _assert(all(row[5] == row[6] == 11 for row in history),
                 f"Refresh history does not show all DQ gates passing: {history}")
         _assert(duplicate_current_medicines == 0,
                 f"Duplicate current MedicineID dimension records: {duplicate_current_medicines}")
@@ -323,7 +324,7 @@ def main():
 
         data = _validate_dashboard(dag)
         print(
-            f"PASS: Refresh #2 incremental; DQ {len(incremental_checks)}/7; "
+            f"PASS: Refresh #2 incremental; DQ {len(incremental_checks)}/11; "
             f"partitions={len(incremental_dates)} (+1, {expected_date}); "
             f"FinancialAtRiskUSD={history[1][3]} and FEFOCompliancePct={history[1][4]} updated."
         )

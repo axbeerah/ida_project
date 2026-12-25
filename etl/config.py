@@ -6,6 +6,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(os.environ.get("PHARMA_DWH_HOME", Path(__file__).resolve().parents[1]))
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 INCREMENTAL_DIR = PROJECT_ROOT / "data" / "incremental"
+# Data Oversampling Layer landing zone (scripts/oversample_pharma_data.py): one
+# <stem>__refresh_N.csv.gz per source and refresh window.
+OVERSAMPLE_DIR = Path(os.environ.get("PHARMA_OVERSAMPLE_DIR", PROJECT_ROOT / "data" / "oversampled"))
 SQL_DIR = PROJECT_ROOT / "sql"
 WAREHOUSE_DIR = PROJECT_ROOT / "warehouse"
 EXPORT_DIR = PROJECT_ROOT / "exports"
@@ -31,3 +34,10 @@ def source_path(stem: str) -> Path:
         if p.exists():
             return p
     raise FileNotFoundError(f"Source file {stem}.csv(.gz) not found in {RAW_DIR}")
+
+
+def batch_files(stem: str) -> list[Path]:
+    """Incremental batches for a source, in load order: Milestone 2 deltas, then
+    the oversampled refresh windows (refresh_1 before refresh_2)."""
+    return [*sorted(INCREMENTAL_DIR.glob(f"{stem}_delta*.csv")),
+            *sorted(OVERSAMPLE_DIR.glob(f"{stem}__refresh_*.csv.gz"))]

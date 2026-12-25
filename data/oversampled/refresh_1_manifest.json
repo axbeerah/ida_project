@@ -1,0 +1,356 @@
+{
+  "batch_label": "refresh_1",
+  "seed": 20260101,
+  "scale_factor": 1.0,
+  "window_start": "2026-01-01",
+  "window_end": "2026-03-31",
+  "history_end": "2025-12-31",
+  "history_files": {
+    "01_master_data": [
+      "01_master_data.csv.gz"
+    ],
+    "02_manufacturing_data": [
+      "02_manufacturing_data.csv.gz"
+    ],
+    "03_manufacturer_delivery_data": [
+      "03_manufacturer_delivery_data.csv.gz"
+    ],
+    "04_warehouse_data": [
+      "04_warehouse_data.csv.gz"
+    ],
+    "05_pharmacy_sales_data": [
+      "05_pharmacy_sales_data.csv.gz"
+    ],
+    "06_hospital_demand_data": [
+      "06_hospital_demand_data.csv.gz"
+    ],
+    "07_iot_streaming_data": [
+      "07_iot_streaming_data.csv.gz"
+    ]
+  },
+  "generated_at_utc": "2026-12-16T10:06:00Z",
+  "calibration": {
+    "price_revisions": "5 of 63 medicines (8% x scale), +2-6% list price",
+    "manufacturing_orders": "187 orders in the trailing 12 months -> 15.6/month x 3 months x scale = 47",
+    "warehouse_lots": "132 lots open at 2025-12-31 continued + 97 new lots (one per arriving shipment line), simulated daily",
+    "pharmacy_sales": "median of the trailing 12 monthly volumes = 7,114/month x 3 months x scale = 21,344; 464 new pharmacy deliveries (FEFO), 3577 lost-sale draws re-sampled; deliveries retire after 403 days (P90 delivery-to-sale lag)",
+    "hospital_demand": "756 hospital x medicine series x 3 months (grain-bound; seasonal template = same month a year earlier)",
+    "iot_readings": "24 warehouse-zone loggers x 8 readings/day (grain-bound) + 95 shipments in transit x 1 reading/hour"
+  },
+  "calibration_values": {
+    "price_revisions": 5,
+    "medicines": 63,
+    "mo_trailing_12m": 187,
+    "mo_per_month": 15.6,
+    "mo_new": 47,
+    "lots_carried_over": 132,
+    "lots_new": 97,
+    "snapshot_days": 90,
+    "sales_median_month": 7114.5,
+    "sales_max_month": 95144,
+    "sales_target": 21344,
+    "sales_written": 21344,
+    "new_pharmacy_deliveries": 464,
+    "lost_sale_draws": 3577,
+    "delivery_retire_days": 403,
+    "demand_series": 756,
+    "hospitals": 12,
+    "zone_loggers": 24,
+    "shipments_in_transit": 95
+  },
+  "files": {
+    "01_master_data": {
+      "file": "01_master_data__refresh_1.csv.gz",
+      "rows": 5,
+      "sha256": "60bfcbb495e3f4a2680fab615e16d91f640b89a7c5cab901745c7674eaa79180"
+    },
+    "02_manufacturing_data": {
+      "file": "02_manufacturing_data__refresh_1.csv.gz",
+      "rows": 47,
+      "sha256": "6c29ddee4d24d05c5afbb58944ae6f7619f09491563c8dfa862a1f0be94f7947"
+    },
+    "03_manufacturer_delivery_data": {
+      "file": "03_manufacturer_delivery_data__refresh_1.csv.gz",
+      "rows": 88,
+      "sha256": "ccf54912ad8130802e94d0c11c379c9fbf2f0d60068037059ab9598433d166a9"
+    },
+    "04_warehouse_data": {
+      "file": "04_warehouse_data__refresh_1.csv.gz",
+      "rows": 11965,
+      "sha256": "0fe4282b68ae05f814ef458d97f2646f042984562aad8c3e5892eb99ec1680ea"
+    },
+    "05_pharmacy_sales_data": {
+      "file": "05_pharmacy_sales_data__refresh_1.csv.gz",
+      "rows": 21344,
+      "sha256": "38281dfbc3a4ba73c2bebb265e4872ffcfff30be2fa19708d7b6b6ca6409f907"
+    },
+    "06_hospital_demand_data": {
+      "file": "06_hospital_demand_data__refresh_1.csv.gz",
+      "rows": 2268,
+      "sha256": "5d1990292a51c6f7f86a5b7b48204cce652cfbc819b4e4821950dd2a7798148e"
+    },
+    "07_iot_streaming_data": {
+      "file": "07_iot_streaming_data__refresh_1.csv.gz",
+      "rows": 23230,
+      "sha256": "eae26daf4feb3220dacfe9902730dd3195e2ec59dd5dfef733200f4c6c3a4cda"
+    }
+  },
+  "summary": {
+    "01_master_data": {
+      "before": {
+        "rows": 63,
+        "min_date": "2023-01-01",
+        "max_date": "2023-01-01"
+      },
+      "batch": {
+        "rows": 5,
+        "min_date": "2026-01-01",
+        "max_date": "2026-01-01"
+      },
+      "after": {
+        "rows": 68,
+        "min_date": "2023-01-01",
+        "max_date": "2026-01-01"
+      },
+      "event_date_column": "EffectiveFromDate"
+    },
+    "02_manufacturing_data": {
+      "before": {
+        "rows": 561,
+        "min_date": "2023-01-01",
+        "max_date": "2025-12-20"
+      },
+      "batch": {
+        "rows": 47,
+        "min_date": "2026-01-01",
+        "max_date": "2026-03-28"
+      },
+      "after": {
+        "rows": 608,
+        "min_date": "2023-01-01",
+        "max_date": "2026-03-28"
+      },
+      "event_date_column": "OrderDate"
+    },
+    "03_manufacturer_delivery_data": {
+      "before": {
+        "rows": 999,
+        "min_date": "2023-01-22",
+        "max_date": "2026-01-26"
+      },
+      "batch": {
+        "rows": 88,
+        "min_date": "2026-01-18",
+        "max_date": "2026-05-09"
+      },
+      "after": {
+        "rows": 1087,
+        "min_date": "2023-01-22",
+        "max_date": "2026-05-09"
+      },
+      "event_date_column": "DispatchDate"
+    },
+    "04_warehouse_data": {
+      "before": {
+        "rows": 112184,
+        "min_date": "2023-01-23",
+        "max_date": "2025-12-31"
+      },
+      "batch": {
+        "rows": 11965,
+        "min_date": "2026-01-01",
+        "max_date": "2026-03-31"
+      },
+      "after": {
+        "rows": 124149,
+        "min_date": "2023-01-23",
+        "max_date": "2026-03-31"
+      },
+      "event_date_column": "SnapshotDate"
+    },
+    "05_pharmacy_sales_data": {
+      "before": {
+        "rows": 500000,
+        "min_date": "2023-01-30",
+        "max_date": "2025-12-31"
+      },
+      "batch": {
+        "rows": 21344,
+        "min_date": "2026-01-01",
+        "max_date": "2026-03-31"
+      },
+      "after": {
+        "rows": 521344,
+        "min_date": "2023-01-30",
+        "max_date": "2026-03-31"
+      },
+      "event_date_column": "SalesDate"
+    },
+    "06_hospital_demand_data": {
+      "before": {
+        "rows": 27216,
+        "min_date": "2023-01-01",
+        "max_date": "2025-12-01"
+      },
+      "batch": {
+        "rows": 2268,
+        "min_date": "2026-01-01",
+        "max_date": "2026-03-01"
+      },
+      "after": {
+        "rows": 29484,
+        "min_date": "2023-01-01",
+        "max_date": "2026-03-01"
+      },
+      "event_date_column": "DemandMonth"
+    },
+    "07_iot_streaming_data": {
+      "before": {
+        "rows": 293425,
+        "min_date": "2023-01-01",
+        "max_date": "2025-12-31"
+      },
+      "batch": {
+        "rows": 23230,
+        "min_date": "2026-01-01",
+        "max_date": "2026-03-31"
+      },
+      "after": {
+        "rows": 316655,
+        "min_date": "2023-01-01",
+        "max_date": "2026-03-31"
+      },
+      "event_date_column": "EventTimestampUTC"
+    }
+  },
+  "validation": [
+    {
+      "check": "01 key unique (MedicineID, EffectiveFromDate)",
+      "failed_rows": 0
+    },
+    {
+      "check": "02 key unique ManufacturingOrderID / ProductionBatchID",
+      "failed_rows": 0
+    },
+    {
+      "check": "03 key unique (ShipmentID, ShipmentLineNumber)",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 key unique InventorySnapshotID and (WarehouseLotID, SnapshotDate)",
+      "failed_rows": 0
+    },
+    {
+      "check": "05 key unique SalesTransactionID",
+      "failed_rows": 0
+    },
+    {
+      "check": "06 key unique HospitalDemandRecordID and (hospital, medicine, month)",
+      "failed_rows": 0
+    },
+    {
+      "check": "07 key unique SensorReadingID and (DeviceID, EventTimestampUTC)",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 02.MedicineID -> 01",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 03 -> 02 (order, batch, medicine; released batches only)",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 04 lot -> 03 inbound line (batch, medicine, warehouse)",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 lot expiry = batch expiry in 02",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 lot attributes constant across days",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 continuity: first new opening = last historical closing",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 Closing = Opening + In - Out +/- Adjustment",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 no negative quantities",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 05 lot -> 04 (batch, warehouse)",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 05.MedicineID -> 01",
+      "failed_rows": 0
+    },
+    {
+      "check": "05 delivery date <= sale date <= batch expiry",
+      "failed_rows": 0
+    },
+    {
+      "check": "05 Gross = Qty x Price, Net = Gross - Discount, Margin = Net - COGS",
+      "failed_rows": 0
+    },
+    {
+      "check": "05 unit price = list price valid on the sale date (SCD2)",
+      "failed_rows": 0
+    },
+    {
+      "check": "06 hospitals and medicines exist in history",
+      "failed_rows": 0
+    },
+    {
+      "check": "06 Closing = Opening + Received - Dispensed - Wastage",
+      "failed_rows": 0
+    },
+    {
+      "check": "06 continuity: opening = previous month closing",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 07 shipment readings -> 03",
+      "failed_rows": 0
+    },
+    {
+      "check": "FK 07 zone loggers -> 04 warehouses",
+      "failed_rows": 0
+    },
+    {
+      "check": "01 EffectiveFromDate inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    },
+    {
+      "check": "02 OrderDate inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    },
+    {
+      "check": "03 dispatch on/after 2026-01-01",
+      "failed_rows": 0
+    },
+    {
+      "check": "04 SnapshotDate inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    },
+    {
+      "check": "05 SalesDate inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    },
+    {
+      "check": "06 DemandMonth inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    },
+    {
+      "check": "07 EventTimestampUTC inside window 2026-01-01..2026-03-31",
+      "failed_rows": 0
+    }
+  ]
+}

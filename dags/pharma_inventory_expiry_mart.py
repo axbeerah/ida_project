@@ -1,4 +1,4 @@
-"""Milestone 2 - Inventory expiry and supply-chain data mart."""
+"""Milestone 3 (project Phase 2) - Inventory, expiry and replenishment data mart."""
 import csv
 import json
 import logging
@@ -21,6 +21,7 @@ from etl import db  # noqa: E402
 
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 INCREMENTAL_DIR = PROJECT_ROOT / "data" / "incremental_p2"
+OVERSAMPLE_DIR = PROJECT_ROOT / "data" / "oversampled"   # scripts/oversample_pharma_data.py
 SQL_DIR = PROJECT_ROOT / "sql" / "phase2_inventory"
 WAREHOUSE_DIR = PROJECT_ROOT / "warehouse"
 DB_PATH = WAREHOUSE_DIR / "pharma_sdi.duckdb"
@@ -41,6 +42,22 @@ P2_MARTS = (
     "p2_near_expiry_matrix",
     "p2_fefo_compliance",
 )
+# Bump when a KPI definition changes; the dashboard only compares refreshes of the same version.
+METRIC_VERSION = 2
+DQ_FILES = ("02_dq_p2.sql", "04_partition_p2.sql", "06_reconcile_p2.sql")
+HISTORY_COLUMNS_V2 = {
+    "at_risk_1_90_usd": "decimal(18,2)",
+    "as_of_date": "date",
+    "closing_packs": "bigint",
+    "stockout_positions": "integer",
+    "critical_low_positions": "integer",
+    "overstock_positions": "integer",
+    "in_transit_lines": "integer",
+    "in_transit_packs": "bigint",
+    "fefo_events": "bigint",
+    "fefo_violations": "bigint",
+    "metric_version": "integer",
+}
 INVENTORY_DASHBOARD_DIR = PROJECT_ROOT / "dashboard"
 log = logging.getLogger(__name__)
 
@@ -62,6 +79,7 @@ def _run_sql_file(filename, **ctx):
         ]
         sources.extend(sorted(INCREMENTAL_DIR.glob(f"{stem}*.csv")))
         sources.extend(sorted(INCREMENTAL_DIR.glob(f"{stem}*.csv.gz")))
+        sources.extend(sorted(OVERSAMPLE_DIR.glob(f"{stem}__refresh_*.csv.gz")))
         if not sources:
             raise FileNotFoundError(f"No source files found for Phase 2 input {stem}")
         source_list = "[" + ", ".join(
@@ -161,6 +179,25 @@ def _create_refresh_history(con):
             dq_total integer
         )
     """)
+    for name, sql_type in HISTORY_COLUMNS_V2.items():
+        con.execute(f"alter table audit.p2_refresh_history add column if not exists {name} {sql_type}")
+
+
+def _is_incremental(con):
+    """True when staging holds more rows than the baseline extracts (templates are header-only)."""
+    tables = {
+        "02_manufacturing_data": "staging.stg_manufacturing",
+        "03_manufacturer_delivery_data": "staging.stg_manufacturer_delivery",
+        "04_warehouse_data": "staging.stg_warehouse_snapshot",
+    }
+    for stem, table in tables.items():
+        path = next(p for p in (RAW_DIR / f"{stem}.csv", RAW_DIR / f"{stem}.csv.gz") if p.exists())
+        baseline = con.execute(
+            "select count(*) from read_csv(?, header=true, all_varchar=true)", [path.as_posix()]
+        ).fetchone()[0]
+        if con.execute(f"select count(*) from {table}").fetchone()[0] > baseline:
+            return True
+    return False
 
 
 def _json_default(value):
@@ -182,47 +219,41 @@ def _query_rows(con, query):
 def _export_summaries(**ctx):
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     partition_count = sum(path.is_dir() for path in PARTITION_DIR.glob("SnapshotDate=*"))
-    batch_mode = (
-        "incremental"
-        if any((INCREMENTAL_DIR / f"{stem}.csv").exists() for stem in SOURCE_STEMS)
-        else "baseline"
-    )
     con = _connect()
     try:
         _create_refresh_history(con)
+        batch_mode = "incremental" if _is_incremental(con) else "baseline"
         counts = con.execute("""
             select
                 (select count(*) from dwh.fact_manufacturing),
                 (select count(*) from dwh.fact_manufacturer_delivery),
                 (select count(*) from dwh.fact_inventory_snapshot)
         """).fetchone()
-        metrics = con.execute("""
-            with latest as (
-                select *,
-                       row_number() over (
-                           partition by WarehouseID, ProductionBatchID, MedicineID, WarehouseLotID
-                           order by SnapshotDate desc
-                       ) as rn
-                from staging.stg_warehouse_snapshot
-            )
-            select coalesce(sum(
-                w.ClosingQuantityPacks
-                * coalesce(m.WholesalePriceUSD, m.RecommendedRetailPriceUSD, 0)
-            ), 0)
-            from latest w
-            left join dwh.dim_medicine m
-              on m.MedicineID = w.MedicineID and m.CurrentFlag = 'Yes'
-            where w.rn = 1
-              and datediff('day', w.SnapshotDate, w.BatchExpiryDate) between 31 and 90
-        """).fetchone()
-        fefo = con.execute("""
+        risk = con.execute("""
             select
-                case when coalesce(sum(DispatchEventCount), 0) = 0 then 100.0
-                     else 100.0 * (1.0 - sum(ViolationCount)::double
-                                       / sum(DispatchEventCount))
-                end
+                coalesce(sum(FinancialAtRiskUSD) filter (where DaysRemainingShelfLife between 31 and 90), 0),
+                coalesce(sum(FinancialAtRiskUSD), 0)
+            from mart.p2_near_expiry_matrix
+        """).fetchone()
+        stock = con.execute("""
+            select max(AsOfDate), sum(ClosingQuantityPacks)::bigint,
+                   count(*) filter (where Status = 'Stockout'),
+                   count(*) filter (where Status = 'Critical Low'),
+                   count(*) filter (where Status = 'Overstock')
+            from mart.p2_stockout_overstock_monitor
+        """).fetchone()
+        # counted from staging: a line can be on its way to a warehouse that never stocked the medicine
+        transit = con.execute("""
+            select count(*), coalesce(sum(ShippedPacks), 0)::bigint
+            from staging.stg_manufacturer_delivery
+            where DispatchDate <= ? and (ArrivalDate is null or ArrivalDate > ?)
+        """, [stock[0], stock[0]]).fetchone()
+        fefo = con.execute("""
+            select coalesce(sum(DispatchEventCount), 0)::bigint, coalesce(sum(ViolationCount), 0)::bigint,
+                   sum(AllDispatchCount)::bigint, sum(WMSFlaggedCount)::bigint
             from mart.p2_fefo_compliance
         """).fetchone()
+        fefo_pct = round(100.0 * (1 - fefo[1] / fefo[0]), 2) if fefo[0] else None
         dq = con.execute("""
             select
                 count(*) filter (where status = 'PASS'),
@@ -230,22 +261,30 @@ def _export_summaries(**ctx):
             from (
                 select status
                 from audit.dq_results
-                where check_file in ('02_dq_p2.sql', '04_partition_p2.sql')
+                where check_file in (?, ?, ?)
                 qualify row_number() over (
                     partition by check_file, check_name order by checked_at desc
                 ) = 1
             ) latest
-        """).fetchone()
+        """, list(DQ_FILES)).fetchone()
         refresh_seq = con.execute(
             "select coalesce(max(refresh_seq), 0) + 1 from audit.p2_refresh_history"
         ).fetchone()[0]
         run_ts = datetime.now(timezone.utc).replace(tzinfo=None)
-        con.execute("""
-            insert into audit.p2_refresh_history values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, [
-            refresh_seq, run_ts, batch_mode, *counts, partition_count,
-            metrics[0], round(fefo[0], 2), dq[0], dq[1],
-        ])
+        history_row = {
+            "refresh_seq": refresh_seq, "run_ts": run_ts, "batch_mode": batch_mode,
+            "manufacturing_rows": counts[0], "delivery_rows": counts[1], "snapshot_rows": counts[2],
+            "partition_count": partition_count, "at_risk_30_90_usd": risk[0],
+            "overall_fefo_pct": fefo_pct, "dq_passed": dq[0], "dq_total": dq[1],
+            "at_risk_1_90_usd": risk[1], "as_of_date": stock[0], "closing_packs": stock[1],
+            "stockout_positions": stock[2], "critical_low_positions": stock[3],
+            "overstock_positions": stock[4], "in_transit_lines": transit[0],
+            "in_transit_packs": transit[1], "fefo_events": fefo[0], "fefo_violations": fefo[1],
+            "metric_version": METRIC_VERSION,
+        }
+        con.execute(
+            f"insert into audit.p2_refresh_history ({', '.join(history_row)}) "
+            f"values ({', '.join('?' * len(history_row))})", list(history_row.values()))
 
         for view_name in P2_MARTS:
             output = EXPORT_DIR / f"{view_name}.csv"
@@ -257,76 +296,39 @@ def _export_summaries(**ctx):
                 writer.writerows(rows)
 
         risk_rows = _query_rows(con, """
-            with latest as (
-                select *,
-                       row_number() over (
-                           partition by WarehouseID, ProductionBatchID, MedicineID, WarehouseLotID
-                           order by SnapshotDate desc
-                       ) as rn
-                from staging.stg_warehouse_snapshot
-            )
             select
-                w.WarehouseID,
-                coalesce(wh.WarehouseName, w.WarehouseID) as WarehouseName,
-                w.MedicineID,
-                coalesce(m.GenericName, w.MedicineID) as GenericName,
+                e.WarehouseID,
+                coalesce(wh.WarehouseName, e.WarehouseID) as WarehouseName,
+                e.MedicineID,
+                coalesce(m.GenericName, e.MedicineID) as GenericName,
                 coalesce(m.TherapeuticClass, 'Unknown') as TherapeuticClass,
-                w.ProductionBatchID,
-                w.BatchExpiryDate,
-                datediff('day', w.SnapshotDate, w.BatchExpiryDate) as DaysRemaining,
-                sum(w.ClosingQuantityPacks)::bigint as PacksAtRisk,
-                sum(w.ClosingQuantityPacks)
-                    * coalesce(m.WholesalePriceUSD, m.RecommendedRetailPriceUSD, 0)
-                    as FinancialAtRiskUSD,
-                case
-                    when datediff('day', w.SnapshotDate, w.BatchExpiryDate) <= 30 then '1-30d'
-                    when datediff('day', w.SnapshotDate, w.BatchExpiryDate) <= 60 then '31-60d'
-                    else '61-90d'
-                end as Bucket
-            from latest w
-            left join dwh.dim_warehouse wh on wh.WarehouseID = w.WarehouseID
+                e.ProductionBatchID,
+                e.BatchExpiryDate,
+                e.DaysRemainingShelfLife as DaysRemaining,
+                e.ClosingQuantityPacks as PacksAtRisk,
+                e.FinancialAtRiskUSD,
+                case when e.DaysRemainingShelfLife <= 30 then '1-30d'
+                     when e.DaysRemainingShelfLife <= 60 then '31-60d'
+                     else '61-90d' end as Bucket
+            from mart.p2_near_expiry_matrix e
+            left join dwh.dim_warehouse wh on wh.WarehouseID = e.WarehouseID
             left join dwh.dim_medicine m
-              on m.MedicineID = w.MedicineID and m.CurrentFlag = 'Yes'
-            where w.rn = 1
-              and datediff('day', w.SnapshotDate, w.BatchExpiryDate) between 1 and 90
-            group by
-                w.WarehouseID, wh.WarehouseName, w.MedicineID, m.GenericName,
-                m.TherapeuticClass, w.ProductionBatchID, w.BatchExpiryDate,
-                w.SnapshotDate, m.WholesalePriceUSD, m.RecommendedRetailPriceUSD
+              on m.MedicineID = e.MedicineID and m.CurrentFlag = 'Yes'
+            where e.DaysRemainingShelfLife between 1 and 90
         """)
         risk_by_warehouse_bucket = _query_rows(con, """
-            with latest as (
-                select *,
-                       row_number() over (
-                           partition by WarehouseID, ProductionBatchID, MedicineID, WarehouseLotID
-                           order by SnapshotDate desc
-                       ) as rn
-                from staging.stg_warehouse_snapshot
-            ),
-            at_risk as (
-                select
-                    w.WarehouseID,
-                    coalesce(wh.WarehouseName, w.WarehouseID) as WarehouseName,
-                    case
-                        when datediff('day', w.SnapshotDate, w.BatchExpiryDate) <= 30 then '1-30d'
-                        when datediff('day', w.SnapshotDate, w.BatchExpiryDate) <= 60 then '31-60d'
-                        else '61-90d'
-                    end as Bucket,
-                    w.ClosingQuantityPacks,
-                    coalesce(m.WholesalePriceUSD, m.RecommendedRetailPriceUSD, 0) as UnitPriceUSD
-                from latest w
-                left join dwh.dim_warehouse wh on wh.WarehouseID = w.WarehouseID
-                left join dwh.dim_medicine m
-                  on m.MedicineID = w.MedicineID and m.CurrentFlag = 'Yes'
-                where w.rn = 1
-                  and datediff('day', w.SnapshotDate, w.BatchExpiryDate) between 1 and 90
-            )
             select
-                WarehouseID, WarehouseName, Bucket,
-                sum(ClosingQuantityPacks)::bigint as PacksAtRisk,
-                sum(ClosingQuantityPacks * UnitPriceUSD) as FinancialAtRiskUSD
-            from at_risk
-            group by WarehouseID, WarehouseName, Bucket
+                e.WarehouseID,
+                coalesce(wh.WarehouseName, e.WarehouseID) as WarehouseName,
+                case when e.DaysRemainingShelfLife <= 30 then '1-30d'
+                     when e.DaysRemainingShelfLife <= 60 then '31-60d'
+                     else '61-90d' end as Bucket,
+                sum(e.ClosingQuantityPacks)::bigint as PacksAtRisk,
+                sum(e.FinancialAtRiskUSD) as FinancialAtRiskUSD
+            from mart.p2_near_expiry_matrix e
+            left join dwh.dim_warehouse wh on wh.WarehouseID = e.WarehouseID
+            where e.DaysRemainingShelfLife between 1 and 90
+            group by all
             order by WarehouseName, Bucket
         """)
         stockout_overstock = _query_rows(con, """
@@ -352,44 +354,16 @@ def _export_summaries(**ctx):
                 coalesce(w.WarehouseName, f.WarehouseID) as WarehouseName,
                 sum(f.DispatchEventCount)::bigint as DispatchEventCount,
                 sum(f.ViolationCount)::bigint as ViolationCount,
-                case when sum(f.DispatchEventCount) = 0 then 100.0
+                case when sum(f.DispatchEventCount) = 0 then null
                      else 100.0 * (1.0 - sum(f.ViolationCount)::double
                                        / sum(f.DispatchEventCount))
                 end as FEFOCompliancePct
             from mart.p2_fefo_compliance f
             left join dwh.dim_warehouse w on w.WarehouseID = f.WarehouseID
             group by f.WarehouseID, w.WarehouseName
-            order by FEFOCompliancePct desc, WarehouseName
+            order by FEFOCompliancePct desc nulls last, WarehouseName
         """)
         fefo_violations = _query_rows(con, """
-            with dispatches as (
-                select *
-                from staging.stg_warehouse_snapshot
-                where ShippedQuantityPacks > 0
-            ),
-            pairs as (
-                select
-                    d.SnapshotDate,
-                    d.WarehouseID,
-                    d.MedicineID,
-                    d.ProductionBatchID as DispatchedBatchID,
-                    older.ProductionBatchID as EarlierExpiryBatchID,
-                    d.BatchExpiryDate as DispatchedExpiryDate,
-                    older.BatchExpiryDate as EarlierExpiryDate,
-                    d.ShippedQuantityPacks,
-                    row_number() over (
-                        partition by d.InventorySnapshotID
-                        order by older.BatchExpiryDate, older.ProductionBatchID
-                    ) as pair_rank
-                from dispatches d
-                join staging.stg_warehouse_snapshot older
-                  on older.WarehouseID = d.WarehouseID
-                 and older.MedicineID = d.MedicineID
-                 and older.SnapshotDate = d.SnapshotDate
-                 and older.ProductionBatchID <> d.ProductionBatchID
-                 and older.ClosingQuantityPacks > 0
-                 and older.BatchExpiryDate < d.BatchExpiryDate
-            )
             select
                 p.SnapshotDate,
                 p.WarehouseID,
@@ -401,12 +375,12 @@ def _export_summaries(**ctx):
                 p.DispatchedBatchID,
                 p.DispatchedExpiryDate,
                 p.ShippedQuantityPacks
-            from pairs p
+            from mart.p2_fefo_event p
             left join dwh.dim_warehouse w on w.WarehouseID = p.WarehouseID
             left join dwh.dim_medicine m
               on m.MedicineID = p.MedicineID and m.CurrentFlag = 'Yes'
-            where p.pair_rank = 1
-            order by p.SnapshotDate desc, p.WarehouseID, p.MedicineID
+            where p.ViolationFlag = 1
+            order by p.SnapshotDate desc, p.WarehouseID, p.MedicineID, p.DispatchedBatchID
             limit 30
         """)
         refresh_history = _query_rows(con, """
@@ -418,6 +392,10 @@ def _export_summaries(**ctx):
             "dq_passed": dq[0],
             "dq_total": dq[1],
             "partition_count": partition_count,
+            "as_of_date": stock[0],
+            "in_transit": {"lines": transit[0], "packs": transit[1]},
+            "fefo_basis": {"multi_batch_dispatches": fefo[0], "violations": fefo[1],
+                           "all_dispatches": fefo[2], "wms_flagged": fefo[3]},
             "stockout_overstock": stockout_overstock,
             "risk_by_warehouse_bucket": risk_by_warehouse_bucket,
             "top_at_risk_batches": sorted(
@@ -449,14 +427,14 @@ default_args = {
 
 with DAG(
     dag_id="pharma_inventory_expiry_mart",
-    description="Milestone 2 inventory expiry and supply-chain mart",
+    description="Milestone 3 inventory expiry and supply-chain mart",
     start_date=datetime(2025, 1, 1),
-    schedule="@daily",
+    schedule=None,  # started by pharma_master_pipeline (one DuckDB writer at a time)
     catchup=False,
     max_active_runs=1,
     max_active_tasks=1,
     default_args=default_args,
-    tags=["milestone-2", "inventory", "duckdb"],
+    tags=["milestone-3", "inventory", "duckdb"],
 ) as dag:
     with TaskGroup("extract_raw", tooltip="Initialize and validate Phase 2 source files") as extract:
         initialize = PythonOperator(
@@ -504,7 +482,12 @@ with DAG(
             python_callable=_run_sql_file,
             op_args=["05_mart_p2.sql"],
         )
+        reconcile = PythonOperator(
+            task_id="reconcile_facts_and_marts",
+            python_callable=_run_sql_file,
+            op_args=["06_reconcile_p2.sql"],
+        )
         export = PythonOperator(task_id="export_summaries_and_refresh_history", python_callable=_export_summaries)
-        views >> export
+        views >> reconcile >> export
 
     extract >> staging >> dimensions >> facts >> mart

@@ -63,7 +63,7 @@ def export_query_layer(run_id: str = "manual") -> dict:
         dq_passed = sum(r["status"] == "PASS" for r in dq_latest)
         dq_total = len(dq_latest)
 
-        batch_mode = "incremental" if any(config.INCREMENTAL_DIR.glob("*_delta*.csv")) else "baseline"
+        batch_mode = "incremental" if any(config.batch_files(s) for s in config.SOURCES) else "baseline"
         previous = con.execute(
             "select refresh_seq from audit.refresh_history where run_id = ?", [run_id]
         ).fetchone()

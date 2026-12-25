@@ -73,7 +73,7 @@ with DAG(
     description="Milestone 1: Sales & Demand Intelligence data mart (raw -> star schema -> query layer)",
     doc_md=DOC,
     start_date=datetime(2025, 1, 1),
-    schedule="@daily",
+    schedule=None,               # started by pharma_master_pipeline (one DuckDB writer at a time)
     catchup=False,
     max_active_runs=1,
     max_active_tasks=1,          # DuckDB allows one writer at a time

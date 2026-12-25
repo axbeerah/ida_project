@@ -1,0 +1,54 @@
+{
+  "Phase1_SDI_Mart.xlsx": {
+    "engine": "Microsoft Excel (COM, full recalculation)",
+    "cells_scanned": 39709,
+    "sheets": {
+      "Summary": 88,
+      "Hospital_Forecast": 938,
+      "Channel_Margin": 279,
+      "ColdChain_Velocity": 920,
+      "Data_HospitalDemand": 30250,
+      "Data_ChannelSales": 5912,
+      "Data_MedicineVelocity": 640,
+      "Data_ColdChainMonthly": 594,
+      "Data_Q4_ColdChain": 88
+    },
+    "formulas": 651,
+    "errors": [],
+    "static_check_errors": []
+  },
+  "Phase2_Inventory_Expiry_Mart.xlsx": {
+    "engine": "Microsoft Excel (COM, full recalculation)",
+    "cells_scanned": 12082,
+    "sheets": {
+      "Summary": 76,
+      "Stock_Monitor": 342,
+      "Expiry_Risk_Matrix": 310,
+      "FEFO_Compliance": 266,
+      "Data_StockMonitor": 4368,
+      "Data_NearExpiry": 3360,
+      "Data_FEFO": 3360
+    },
+    "formulas": 676,
+    "errors": [],
+    "static_check_errors": []
+  },
+  "Phase3_Traceability_ColdChain_Mart.xlsx": {
+    "engine": "Microsoft Excel (COM, full recalculation)",
+    "cells_scanned": 143035,
+    "sheets": {
+      "Summary": 100,
+      "Excursion_Summary": 624,
+      "Thermal_Heatmap": 754,
+      "Hourly_Exposure_Log": 82491,
+      "Carrier_OTIF": 759,
+      "Data_Excursions": 720,
+      "Data_Heatmap": 4499,
+      "Data_Shipments": 52000,
+      "Data_RangeValidation": 1088
+    },
+    "formulas": 12725,
+    "errors": [],
+    "static_check_errors": []
+  }
+}

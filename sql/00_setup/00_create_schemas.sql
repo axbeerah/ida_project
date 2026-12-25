@@ -27,6 +27,11 @@ create table if not exists audit.refresh_history (
     medicine_scd2_rows bigint, total_net_sales_usd decimal(18,2),
     total_unmet_packs bigint, dq_passed integer, dq_total integer);
 
+-- one row per landing file appended to raw.* (etl/db.py:load_raw_file); raw is append-only
+create table if not exists audit.raw_ingest_manifest (
+    table_name varchar, source_file varchar, file_sha256 varchar, row_count bigint,
+    run_id varchar, ingested_at timestamp);
+
 -- trim + collapse repeated spaces; blank -> NULL
 create or replace macro clean_txt(x) as nullif(regexp_replace(trim(x), '\s+', ' ', 'g'), '');
 -- clean text with a default for missing values
