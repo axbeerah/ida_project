@@ -1,171 +1,176 @@
-# Pharma Supply Chain — Sales & Demand Intelligence (SDI) Data Mart
+# Pharma Supply Chain Data Warehouse and BI
 
-Data warehouse course project. Domain: **pharmaceutical supply chain**. Business process: **sales and demand analysis**
-(pharmacy sales vs. hospital demand vs. warehouse inventory).
+Intelligent Data Architectures course project by **Aabeerah Iqbal (29080)** and **Mahnoor Mughal (29166)**.
+
+Domain: a pharmaceutical supply chain. Seven source systems (master data, manufacturing, manufacturer
+deliveries, warehouse stock, pharmacy sales, hospital demand and IoT cold-chain sensors) are loaded into a
+Postgres staging layer, modelled into three DuckDB data marts by Apache Airflow, and analysed in nine
+Power BI dashboards. The whole pipeline runs automatically when new data arrives.
+
+## Deliverables
 
 | Milestone | Deliverable | Where |
 |---|---|---|
-| **Milestone 1 — SDI data mart** | Completed DWH design workbook | [`milestone_1/excel/DWH_Template_Milestone1_SDI_DataMart.xlsx`](milestone_1/excel/DWH_Template_Milestone1_SDI_DataMart.xlsx) |
-| | Airflow pipeline up to the query layer | [`dags/pharma_sdi_data_mart_dag.py`](dags/pharma_sdi_data_mart_dag.py) + [`sql/`](sql) 
-Start with **[`milestone_1/README.md`](milestone_1/README.md)**: it maps every requirement to a file.
+| **1. Sales and demand mart (SDI)** | DWH design workbook | [`milestone_1/excel/DWH_Template_Milestone1_SDI_DataMart.xlsx`](milestone_1/excel/DWH_Template_Milestone1_SDI_DataMart.xlsx) |
+| | Requirement map, EDA, star schema | [`milestone_1/README.md`](milestone_1/README.md), [`milestone_1/docs/`](milestone_1/docs) |
+| | Demo video | [`milestone_1/ida_demo_vid.mp4`](milestone_1/ida_demo_vid.mp4) |
+| **2. SDI pipeline with BI and refreshing** | Excel workbook and report | [`milestone_2/`](milestone_2) |
+| | Demo video | [`milestone_2/Milestone.2.SDI.BI.Video.mp4`](milestone_2/Milestone.2.SDI.BI.Video.mp4) |
+| **3. Inventory and expiry mart (IER)** | DWH and BI workbooks, report, video (original submission) | [`milestone_3/`](milestone_3) |
+| | Corrected resubmission: workbooks, report, dashboard | [`milestone_3/resubmission/`](milestone_3/resubmission) |
+| **4. Traceability and cold chain mart (TCC) + data engineering** | Phase 3 DWH workbook | [`milestone_4/Milestone.4.TCC.DWH.Excel.xlsx`](milestone_4/Milestone.4.TCC.DWH.Excel.xlsx) |
+| | Phase 3 BI workbook (incl. data engineering monitoring) | [`milestone_4/Milestone.4.TCC.BI.Excel.xlsx`](milestone_4/Milestone.4.TCC.BI.Excel.xlsx) |
+| | Report: assumptions and the story of every dashboard | [`milestone_4/Milestone.4.Report.pdf`](milestone_4/Milestone.4.Report.pdf) ([Word](milestone_4/Milestone.4.Report.docx)) |
+| | Power BI project (9 dashboards) | [`powerbi/PharmaColdChain.pbip`](powerbi/PharmaColdChain.pbip) |
+| | Demo video | _link to be added_ |
+| **Oversampling** | Methodology report | [`docs/Data_Oversampling_Methodology_Report.pdf`](docs/Data_Oversampling_Methodology_Report.pdf) |
 
----
+The Phase 1, 2 and 3 analysis workbooks produced by the pipeline are in [`exports/`](exports)
+(`Phase1_SDI_Mart.xlsx`, `Phase2_Inventory_Expiry_Mart.xlsx`, `Phase3_Traceability_ColdChain_Mart.xlsx`).
 
 ## Architecture
 
 ```
- data/raw/*.csv.gz  (7 OLTP extracts, 934,448 rows)
-        │  extract_raw        copy as text into schema raw (no type guessing, GTIN leading zeros kept)
-        ▼
-   raw.*  ──► staging         clean + type (Transform.OLTP sheet) ──► staging data-quality gates
-        ▼
-   stg.*  ──► dimensions      10 dimensions, persistent surrogate keys, -1 "Unknown" members,
-        │                     SCD Type 2 on medicine prices, SCD Type 1 elsewhere, 2 junk dimensions
-        ▼
-   dwh.*  ──► facts           FactPharmacySales (transaction), FactHospitalDemand (monthly snapshot),
-        │                     FactInventorySnapshot (daily snapshot) ──► reconciliation / FK checks
-        ▼
-  mart.*  ──► query layer     q1, q2, q3 (the 3 dimensional queries), kpi_monthly, what_if_base,
-        │                     kpi_confidence_intervals (bootstrap), optional oversampling (sandbox.*)
-        ▼
+ data/raw/*.csv.gz            7 source extracts (2023-2025)
+ data/oversampled/*.csv.gz    synthetic refreshes (2026), made by pharma_data_oversampling
+        |
+        |  pharma_ingestion_file_watcher   (every 5 minutes, SHA-256 file manifest)
+        |     batch files  -> COPY into Postgres staging
+        |     IoT refreshes -> streamed at ~400 events/s, validated, bad records rejected
+        v
+ Postgres  ods.*   staging (operational data store)      ops.*  load, stream, storage, query and SLA logs
+        |
+        |  pharma_master_pipeline   (started by the watcher)
+        |     sensor -> sales mart -> inventory mart -> traceability mart -> Power BI tables -> metrics -> SLA log
+        v
+ DuckDB   warehouse/pharma_sdi.duckdb    raw -> staging -> dimensions -> facts -> mart views (3 data marts)
+          warehouse/partitions/          Parquet partitions (inventory snapshot, hourly thermal exposure)
+        |
+        v
+ Postgres  bi.*    tables published for Power BI  ->  powerbi/PharmaColdChain.pbip (9 dashboards)
+```
 
+### Data marts
 
-Warehouse engine: **DuckDB** (one file, `warehouse/pharma_sdi.duckdb`, ≈100 MB, rebuilt by the DAG).
-Orchestration: **Apache Airflow 2.10.5**. A full run takes about 1.5 minutes.
+| Phase | Mart | Main facts | DAG |
+|---|---|---|---|
+| 1 | Sales and demand intelligence | `fact_pharmacy_sales`, `fact_hospital_demand`, `fact_inventory_snapshot` | `pharma_sdi_data_mart` |
+| 2 | Inventory and expiry risk | `fact_manufacturing`, `fact_manufacturer_delivery`, `fact_inventory_snapshot` (partitioned) | `pharma_inventory_expiry_mart` |
+| 3 | End-to-end traceability and cold chain | `fact_p3_thermal_exposure_hourly`, `fact_p3_excursion_event`, `fact_p3_shipment_trace` | `pharma_traceability_coldchain_mart` |
 
-![Star schema](milestone_1/docs/star_schema.png)
+The marts share the Date, Medicine (SCD Type 2) and Warehouse dimensions, so together they form a fact
+constellation. The bus matrix is in the Phase 3 DWH workbook.
+
+### Airflow DAGs
+
+| DAG | When it runs | What it does |
+|---|---|---|
+| `pharma_ingestion_file_watcher` | Every 5 minutes | Finds new or changed files, loads them into Postgres staging (batch or stream), starts the master pipeline |
+| `pharma_master_pipeline` | Started by the watcher | Runs the three marts in order, publishes the Power BI tables, measures storage, times dashboard queries, logs each stage against its time limit |
+| `pharma_sdi_data_mart` | Started by the master pipeline | Phase 1 mart |
+| `pharma_inventory_expiry_mart` | Started by the master pipeline | Phase 2 mart |
+| `pharma_traceability_coldchain_mart` | Every 5 minutes and by the master pipeline | Phase 3 micro-batch: rebuilds only the days touched by new readings |
+| `pharma_data_oversampling` | By hand | Generates the next synthetic refresh (`refresh_1` to `refresh_4`) for all seven sources |
+
+DuckDB allows one writer at a time, so the marts never run in parallel: the master pipeline runs them in
+turn and scheduled Phase 3 runs skip themselves while it is running. Most tasks retry once.
 
 ## Run it
 
-### Option A — Docker (Windows, macOS, Linux)
+Requirements: Docker Desktop and, for the dashboards, Power BI Desktop on Windows.
 
 ```bash
-git clone <this repo> && cd pharma-sdi-data-mart
+git clone <this repo> && cd ida_project
 # Linux only: echo "AIRFLOW_UID=$(id -u)" > .env
-docker compose up --build
+docker compose up -d --build
 ```
 
-The Compose setup bind-mounts only the directories used by the DAGs instead of
-the entire Windows checkout, avoiding mounts for repository metadata,
-documentation, and unrelated assets. Airflow task logs use a shared Docker
-volume, and provider/plugin loading is lazy to reduce startup work on
-resource-constrained Docker Desktop/WSL2 systems.
+1. Open Airflow at <http://localhost:8081> and log in with `admin` / `admin`.
+2. Turn on **`pharma_ingestion_file_watcher`**. Within 5 minutes it loads the source files into Postgres and
+   starts **`pharma_master_pipeline`**, which builds all three marts (about 10 minutes on a laptop).
+3. Open `powerbi/PharmaColdChain.pbip` in Power BI Desktop and click **Refresh**. When asked, sign in to the
+   PostgreSQL database `localhost:5433;pharma_ods` with the database user and password set in
+   `docker-compose.yaml` (local defaults), and accept the unencrypted connection (the database is on your own machine).
 
-1. Open <http://localhost:8080> and log in with `admin` / `admin`.
-2. Turn on the DAG **`pharma_sdi_data_mart`**. It runs once straight away; or press ▶ *Trigger DAG*.
-3. When every task is green, open `dashboard/index.html` in a browser, or query the warehouse:
-   `python scripts/query.py q1` (shortcuts: `q1 q2 q3 kpi whatif ci dq`).
+To stop: `docker compose stop`. Do not use `docker compose down -v`: it deletes the Postgres volume and all loaded data.
 
-### Option B — without Docker (Linux / macOS / WSL, Python 3.12)
+### Show the dashboards changing with new data (demo)
 
-```bash
-bash scripts/run_local.sh        # installs Airflow 2.10.5 in .venv and runs the whole DAG once
-bash scripts/run_local.sh 2      # same, plus a 2x oversampled sales table in the sandbox schema
-```
+1. In Airflow, trigger **`pharma_data_oversampling`**. It writes the next quarter of data for all seven sources
+   to `data/oversampled/`.
+2. Within 5 minutes the file watcher picks up the new files: batch sources are copied into staging and the
+   IoT readings are streamed. It then starts the master pipeline.
+3. When `pharma_master_pipeline` is green, click **Refresh** in Power BI. The business dashboards show the new
+   months, the streaming and batch dashboards show the new loads, and Pipeline Health shows the new run.
 
-### Test
+## Dashboards
 
-```bash
-python tests/test_scd2_dim_medicine.py   # proves SCD Type 2 history on DimMedicine
-```
+All nine pages share one layout: navigation sidebar, filter bar with drill-down filters, five headline cards
+with a status line against target, charts that drill on click, and a Key insights panel that follows the filters.
 
-## DAG parameters
-
-| Param | Default | What it does |
+| Group | Dashboard | Question it answers |
 |---|---|---|
-| `oversample_factor` | `1` (off) | `> 1` writes `sandbox.fact_pharmacy_sales_oversampled`, a bootstrap-resampled copy of the sales fact that is *factor* times larger. The real facts are never touched. |
-| `bootstrap_replicates` | `200` | Number of resamples behind the 95 % confidence intervals in `mart.kpi_confidence_intervals`. |
-| `seed` | `0.42` | Random seed (DuckDB `setseed`, between 0 and 1). |
+| Business | Sales and demand | Are hospitals getting the medicine they need, and which channel earns the money? |
+| | Inventory and expiry | Where is stock missing, where is there too much, and what will expire first? |
+| | Cold chain | When and where do storage conditions leave the allowed range, and is medicine affected? |
+| | Carriers and traceability | Which carriers deliver on time and in full, at what cost, and where did each batch go? |
+| Data engineering | Batch ingestion | How long does each source file take to load, and does every load succeed? |
+| | Streaming ingestion | Is the live sensor stream stable, fast and clean? |
+| | Storage and staging | What is stored, how big is it, and is the full date range covered? |
+| | Query performance | Which dashboard query is slow, and do any fail? |
+| | Pipeline health | Did every step finish on time, and do all data quality checks pass? |
 
-Trigger with parameters from the UI (*Trigger DAG w/ config*) or `airflow dags trigger pharma_sdi_data_mart -c '{"oversample_factor": 2}'`.
+Drill-down: filters open level by level (year -> quarter -> month, disease category -> therapeutic class ->
+medicine, region -> warehouse); charts drill on click; tables and heatmaps expand with **+**. In Power BI
+Desktop, hold **Ctrl** and click the sidebar buttons to switch pages.
 
-### Oversampling and resampling: what they do and do not do
+## Checks and tests
 
-**Formal.** Oversampling draws *n · k* rows with replacement from the *n* sales transactions (bootstrap oversampling).
-Each KPI's *expected* value is unchanged for ratios (margin %, shares, averages), and multiplied by *k* for sums
-(revenue, packs). The confidence intervals instead use a **Poisson bootstrap**: each transaction gets weight
-*w ~ Poisson(1)* in each of *B* replicates, and the 95 % interval is the 2.5th–97.5th percentile of the *B* recomputed KPIs.
+| Script | What it proves |
+|---|---|
+| `python scripts/verify_p3_independent.py` | Recomputes the Phase 3 figures from the raw files in pandas and compares them with the pipeline at every refresh |
+| `python scripts/verify_p2_independent.py` | Same for the Phase 2 inventory mart |
+| `python scripts/verify_oversampling_refresh.py` | The synthetic refreshes are valid and load cleanly |
+| `python scripts/verify_p2_dual_refresh.py`, `scripts/verify_m2_dual_refresh.py` | Baseline plus two refreshes run end to end on a temporary database |
+| `python tests/test_scd2_dim_medicine.py` | SCD Type 2 history on Dim_Medicine |
+| `python tests/test_p2_reconcile.py` | The Phase 2 reconciliation gates catch injected errors |
 
-**In plain words.** Copying rows at random does not add information. The new rows are repeats of sales we already
-have, so totals just grow (2× rows = 2× revenue) and percentages stay the same. That is why the oversampled table
-lives in its own `sandbox` schema and the dashboard reads the real facts. The step that *does* make results more trustworthy is resampling to
-measure precision: re-draw the sales many times and see how much each figure moves. For this dataset, yearly net sales per
-disease category move by only about ±1–2 %, and gross margin by about ±0.05 percentage points.
-`sandbox.v_oversample_check` shows the disease mix is preserved after oversampling.
+Every mart also runs data quality checks inside Airflow (83 in total); a failed "error" check stops the mart
+before its results are published. Results are in `audit.dq_results` and on the Pipeline Health dashboard.
+
+## Oversampling
+
+The base data covers 2023-2025. `pharma_data_oversampling` creates later quarters (2026 onwards) for all seven
+sources by learning the patterns of the base data, so the pipeline can be refreshed in the demo. This data is
+synthetic and is described as such in the reports; the method is described in
+[`docs/Data_Oversampling_Methodology_Report.pdf`](docs/Data_Oversampling_Methodology_Report.pdf).
+
+The Phase 1 DAG also has an optional `oversample_factor` parameter: it writes a bootstrap-resampled copy of the
+sales fact to the `sandbox` schema and computes bootstrap confidence intervals for the KPIs. Copying rows adds no
+information (totals grow, percentages stay the same), so the dashboards always read the real facts.
 
 ## Repository map
 
 ```
-dags/pharma_sdi_data_mart_dag.py   Airflow DAG (30 tasks in 5 task groups)
-etl/                               Python helpers: config, DuckDB runner + DQ engine, exporter
-sql/00_setup                       schemas, audit tables, cleaning macros
-sql/02_staging                     raw -> stg (cleaning and typing)
-sql/03_dimensions                  10 dimensions (SCD1 / SCD2 / junk / generated date)
-sql/04_facts                       3 fact tables
-sql/05_query_layer                 mart views: q1-q4, KPIs, what-if
-sql/06_quality                     data-quality checks (staging and star schema)
-sql/07_oversampling                bootstrap confidence intervals + optional oversampling
-data/raw/                          the 7 source files (.csv.gz, read directly by DuckDB)
-exports/                           query-layer outputs as CSV (from the last run)
-dashboard/                         template.html + index.html (demo page) + data.json
-data/incremental/                  optional CSV delta batches, unioned with data/raw on load
-milestone_1/                       Excel workbook, docs, EDA, demo script, screenshots
-scripts/                           run_local.sh, query.py, simulate_refresh_batch.py, verify_m2_dual_refresh.py
-tests/                             SCD2 test
+dags/                        Airflow DAGs (file watcher, master pipeline, oversampling, three marts)
+etl/                         Python: config, DuckDB runner and DQ engine, Postgres staging and streaming (ods.py),
+                             monitoring and Power BI publishing (observability.py), Phase 3 helpers
+sql/00_setup ... 07_*        Phase 1 SQL: setup, raw, staging, dimensions, facts, query layer, quality, oversampling
+sql/phase2_inventory/        Phase 2 SQL (dimensions and facts, partitions, marts, reconciliation)
+sql/phase3_traceability/     Phase 3 SQL (staging, dimensions, facts, quality checks, marts)
+data/raw/                    the 7 source extracts (.csv.gz)
+data/oversampled/            synthetic refreshes and their manifests
+warehouse/                   DuckDB file and Parquet partitions (rebuilt by the DAGs, not in git)
+powerbi/                     Power BI project (report and semantic model)
+exports/                     CSV and Excel outputs of the marts from the last run
+dashboard/                   earlier HTML dashboards (Milestones 2 and 3)
+scripts/                     data generation, verification and helper scripts
+tests/                       unit tests
+milestone_1 ... milestone_4/ submitted deliverables for each milestone
+docs/                        oversampling methodology report
 ```
 
-## Milestone 2: repeatable dual refresh
+## Assumptions
 
-The DAG loads the original compressed extracts and unions matching files from
-`data/incremental/`. The delta generator writes only its four named `.csv` files;
-it never changes any source `.csv.gz` or workbook.
-
-Run the baseline and incremental refreshes with Airflow idle between triggers:
-
-```bash
-# Optional clean start: remove the generator's delta files and prior audit rows.
-python scripts/simulate_refresh_batch.py --reset --clear-history
-
-# Start Docker Airflow, then trigger and wait for this baseline run to succeed.
-docker compose up -d --build
-docker compose exec airflow-scheduler airflow dags trigger --run-id m2-refresh-1 pharma_sdi_data_mart
-
-# Generate the deterministic January 2026 delta batch, then trigger refresh #2.
-python scripts/simulate_refresh_batch.py --apply
-docker compose exec airflow-scheduler airflow dags trigger --run-id m2-refresh-2 pharma_sdi_data_mart
-```
-
-After the second run completes, serve the dashboard directory over HTTP so
-**Refresh Data** and **Auto-Poll (15s)** can fetch the latest `data.json`:
-
-```bash
-python -m http.server 8000 --directory dashboard
-```
-
-Open <http://127.0.0.1:8000>. The generated `dashboard/index.html` also keeps
-its most recent dataset embedded, so it remains usable offline with `file://`.
-`audit.refresh_history` keeps both Airflow runs; `python scripts/simulate_refresh_batch.py
---reset --clear-history` prepares another clean demonstration. To run the
-isolated end-to-end verification without touching the live warehouse or exports:
-
-```bash
-python scripts/verify_m2_dual_refresh.py
-```
-
-The verifier uses a temporary DuckDB database and publishes its verified
-dashboard snapshot plus the new Q4 CSV; it does not change the live warehouse,
-raw sources, or the pre-existing export CSVs.
-
-### Phase 2: inventory and expiry dashboard
-
-The Phase 2 inventory DAG exports its marts and audit history to
-`dashboard/inventory_data.json`, then compiles the embedded offline snapshot
-as `dashboard/inventory.html`. Both dashboards link to each other in the top
-navigation. To use **Refresh Data** and optional auto-polling, serve the
-dashboard directory over HTTP; opening the compiled page with `file://` uses
-its embedded snapshot.
-
-Run the end-to-end Phase 2 baseline/incremental gate with
-`python scripts/verify_p2_dual_refresh.py`. To remove the generated incremental
-batch and clear Phase 2 refresh history afterward, run
-`python -m scripts.simulate_p2_refresh_batch --reset --clear-history`.
+All project assumptions (data, definitions and the targets used on the dashboards) are listed in section 8 of
+the [Milestone 4 report](milestone_4/Milestone.4.Report.pdf).
